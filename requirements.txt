@@ -1,0 +1,6 @@
+streamlit>=1.40,<2
+anthropic>=0.60,<2
+mcp>=2.0,<3
+pydantic>=2.0,<3
+# Provides uvx, which starts the official mcp-server-fetch MCP server.
+uv>=0.8
