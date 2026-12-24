@@ -137,28 +137,32 @@ export GITHUB_PERSONAL_ACCESS_TOKEN="github_pat_..."   # optional, for the GitHu
 Run the app from the repository root:
 
 ```bash
-streamlit run multi-mcp-agent-router-main/agent_forge.py
+streamlit run streamlit_app.py
 ```
+
+The root `streamlit_app.py` is a small entry point that runs `multi-mcp-agent-router-main/agent_forge.py`. You can also run `streamlit run multi-mcp-agent-router-main/agent_forge.py` directly.
 
 Open the printed URL (default `http://localhost:8501`), enter the key in the sidebar if it is not set in the environment, pick a model, and send a request.
 
 ### Local Streamlit secrets
 
-Instead of environment variables, create `.streamlit/secrets.toml` in the repository root or next to `agent_forge.py` (both places are gitignored when named `.streamlit/secrets.toml`):
+Instead of environment variables, create `.streamlit/secrets.toml` in the repository root or next to `agent_forge.py` (both places are gitignored when named `.streamlit/secrets.toml`). The root `streamlit_app.py` entry point reads secrets from the repository root and the user's global `.streamlit` directory. A file next to `agent_forge.py` is read when you run `agent_forge.py` directly with `streamlit run`:
 
 ```toml
 OPENROUTER_API_KEY = "sk-or-..."
 GITHUB_PERSONAL_ACCESS_TOKEN = "github_pat_..."
 ```
 
-Streamlit reads `secrets.toml` from the project directory, the app script directory, and the user's global `.streamlit` directory.
+Streamlit reads `secrets.toml` from the project directory, the app script directory, and the user's global `.streamlit` directory. On Streamlit Community Cloud, use the app's **Secrets** settings.
 
 ## Deployment on Streamlit Community Cloud
 
 1. Push this repository to GitHub.
 2. In Streamlit Community Cloud, create an app with:
-   - **Main file path:** `multi-mcp-agent-router-main/agent_forge.py`
+   - **Main file path:** `streamlit_app.py` (or `multi-mcp-agent-router-main/agent_forge.py`)
    - **Python version:** 3.11 or newer (validation used 3.12).
+
+   Do not set the main file path to `tests/test_agent_forge.py`. That file is a pytest module, and `pytest` is not in `requirements.txt`. If the app already uses a wrong main file path, open the app's settings on Streamlit Community Cloud, change **Main file path** to `streamlit_app.py`, save, and reboot the app.
 3. Add secrets in the app's **Secrets** settings:
    ```toml
    OPENROUTER_API_KEY = "sk-or-..."
@@ -180,6 +184,7 @@ The Community Cloud deployment itself was not run as part of this change. If an 
 - **Filesystem or GitHub server fails on a deployment host** — Check the server status warning shown in the chat. Both servers need `npx` from Node.js/npm. The pinned filesystem server `1.0.0` avoids the Node.js 24 requirement of 2.x; if the host's Node.js is older than 18, install a newer Node.js.
 - **GitHub server skipped** — Set `GITHUB_PERSONAL_ACCESS_TOKEN` in the environment or Streamlit secrets, then restart the app or rerun the request.
 - **Fetch server times out on first use** — `uvx` downloads the package and its Python dependencies on first start. Raise `MCP_CONNECT_TIMEOUT_SECONDS` and try again.
+- **`ModuleNotFoundError: No module named 'pytest'` with a traceback pointing at `tests/test_agent_forge.py`** — The Streamlit app's **Main file path** is set to the test file. Set it to `streamlit_app.py` or `multi-mcp-agent-router-main/agent_forge.py`, save, and reboot the app. `pytest` is a development dependency in `requirements-dev.txt` and is not installed in production.
 - **OpenRouter 401** — Check the key entered in the sidebar or `OPENROUTER_API_KEY`. OpenRouter 404 usually means the selected model ID is not available; update **OpenRouter model** or `OPENROUTER_MODEL`.
 
 ## Testing
