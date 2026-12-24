@@ -4,11 +4,11 @@ Each agent connects to different MCP servers based on its domain expertise.
 This demonstrates the pattern of routing queries to specialized agents
 rather than giving one agent access to all tools.
 
-Inspired by: https://github.com/WeberG619/cadre-ai
+Uses OpenRouter with the Anthropic Messages API format.
+
 """
 
 import asyncio
-import json
 import os
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
@@ -17,6 +17,12 @@ import streamlit as st
 from anthropic import Anthropic
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
+
+
+# OpenRouter settings
+OPENROUTER_BASE_URL = "https://openrouter.ai/api"
+OPENROUTER_MODEL = "anthropic/claude-sonnet-4"
+
 
 st.set_page_config(
     page_title="Agent Forge - Multi-MCP Agents",
@@ -28,6 +34,7 @@ st.set_page_config(
 @dataclass
 class Agent:
     """A specialized agent with its own system prompt and MCP server configs."""
+
     name: str
     description: str
     system_prompt: str
@@ -52,8 +59,20 @@ AGENTS = {
             "Use the available tools to read files and fetch repository data."
         ),
         mcp_servers=[
-            {"name": "github", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"]},
-            {"name": "filesystem", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]},
+            {
+                "name": "github",
+                "command": "npx",
+                "args": ["-y", "@modelcontextprotocol/server-github"],
+            },
+            {
+                "name": "filesystem",
+                "command": "npx",
+                "args": [
+                    "-y",
+                    "@modelcontextprotocol/server-filesystem",
+                    "/tmp",
+                ],
+            },
         ],
     ),
     "security_auditor": Agent(
@@ -73,8 +92,16 @@ AGENTS = {
             "Use the available tools to fetch content and inspect repositories."
         ),
         mcp_servers=[
-            {"name": "github", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-github"]},
-            {"name": "fetch", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-fetch"]},
+            {
+                "name": "github",
+                "command": "npx",
+                "args": ["-y", "@modelcontextprotocol/server-github"],
+            },
+            {
+                "name": "fetch",
+                "command": "npx",
+                "args": ["-y", "@modelcontextprotocol/server-fetch"],
+            },
         ],
     ),
     "researcher": Agent(
@@ -91,8 +118,20 @@ AGENTS = {
             "Use the available tools to fetch web pages and save research notes."
         ),
         mcp_servers=[
-            {"name": "fetch", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-fetch"]},
-            {"name": "filesystem", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]},
+            {
+                "name": "fetch",
+                "command": "npx",
+                "args": ["-y", "@modelcontextprotocol/server-fetch"],
+            },
+            {
+                "name": "filesystem",
+                "command": "npx",
+                "args": [
+                    "-y",
+                    "@modelcontextprotocol/server-filesystem",
+                    "/tmp",
+                ],
+            },
         ],
     ),
     "bim_engineer": Agent(
@@ -112,7 +151,15 @@ AGENTS = {
             "Use the available tools to read and write project files."
         ),
         mcp_servers=[
-            {"name": "filesystem", "command": "npx", "args": ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]},
+            {
+                "name": "filesystem",
+                "command": "npx",
+                "args": [
+                    "-y",
+                    "@modelcontextprotocol/server-filesystem",
+                    "/tmp",
+                ],
+            },
         ],
     ),
 }
@@ -122,18 +169,24 @@ def classify_query(query: str) -> str:
     """Route a query to the best agent based on keywords."""
     query_lower = query.lower()
 
-    security_keywords = ["security", "vulnerability", "owasp", "injection", "xss",
-                         "csrf", "secret", "credential", "auth", "penetration"]
-    code_keywords = ["review", "bug", "refactor", "code quality", "anti-pattern",
-                     "lint", "test", "coverage", "pull request", "pr "]
-    bim_keywords = ["revit", "bim", "wall", "floor plan", "sheet", "construction",
-                    "building", "architecture", "detail", "annotation"]
+    security_keywords = [
+        "security", "vulnerability", "owasp", "injection", "xss",
+        "csrf", "secret", "credential", "auth", "penetration",
+    ]
+    code_keywords = [
+        "review", "bug", "refactor", "code quality", "anti-pattern",
+        "lint", "test", "coverage", "pull request", "pr ",
+    ]
+    bim_keywords = [
+        "revit", "bim", "wall", "floor plan", "sheet", "construction",
+        "building", "architecture", "detail", "annotation",
+    ]
 
-    if any(kw in query_lower for kw in security_keywords):
+    if any(keyword in query_lower for keyword in security_keywords):
         return "security_auditor"
-    if any(kw in query_lower for kw in code_keywords):
+    if any(keyword in query_lower for keyword in code_keywords):
         return "code_reviewer"
-    if any(kw in query_lower for kw in bim_keywords):
+    if any(keyword in query_lower for keyword in bim_keywords):
         return "bim_engineer"
     return "researcher"
 
@@ -147,11 +200,13 @@ def mcp_tool_to_anthropic(tool) -> dict:
     }
 
 
-async def connect_mcp_servers(agent: Agent) -> tuple[AsyncExitStack, list[dict], dict[str, ClientSession]]:
-    """Spawn MCP servers and collect their tools.
+async def connect_mcp_servers(
+    agent: Agent,
+) -> tuple[AsyncExitStack, list[dict], dict[str, ClientSession]]:
+    """Start MCP servers and collect their tools.
 
-    Returns (exit_stack, tools_list, session_map) where session_map maps
-    tool_name -> session for dispatching tool calls.
+    Returns (exit_stack, tools_list, session_map), where session_map
+    maps tool names to the sessions that can run them.
     """
     stack = AsyncExitStack()
     await stack.__aenter__()
@@ -159,20 +214,22 @@ async def connect_mcp_servers(agent: Agent) -> tuple[AsyncExitStack, list[dict],
     all_tools = []
     session_map = {}
 
-    for srv_config in agent.mcp_servers:
+    for server_config in agent.mcp_servers:
         env = {**os.environ}
-        if "env" in srv_config:
-            env.update(srv_config["env"])
+        if "env" in server_config:
+            env.update(server_config["env"])
 
         params = StdioServerParameters(
-            command=srv_config["command"],
-            args=srv_config.get("args", []),
+            command=server_config["command"],
+            args=server_config.get("args", []),
             env=env,
         )
 
         stdio_transport = await stack.enter_async_context(stdio_client(params))
         read_stream, write_stream = stdio_transport
-        session = await stack.enter_async_context(ClientSession(read_stream, write_stream))
+        session = await stack.enter_async_context(
+            ClientSession(read_stream, write_stream)
+        )
         await session.initialize()
 
         result = await session.list_tools()
@@ -183,13 +240,18 @@ async def connect_mcp_servers(agent: Agent) -> tuple[AsyncExitStack, list[dict],
     return stack, all_tools, session_map
 
 
-async def run_agent_async(client: Anthropic, agent: Agent, query: str, history: list) -> str:
-    """Run a query through a specific agent with real MCP tool connections."""
+async def run_agent_async(
+    client: Anthropic,
+    agent: Agent,
+    query: str,
+    history: list,
+) -> str:
+    """Run a query through an agent using its MCP tools."""
     messages = history + [{"role": "user", "content": query}]
 
     if not agent.mcp_servers:
         response = client.messages.create(
-            model="claude-sonnet-4-20250514",
+            model=OPENROUTER_MODEL,
             max_tokens=4096,
             system=agent.system_prompt,
             messages=messages,
@@ -200,16 +262,19 @@ async def run_agent_async(client: Anthropic, agent: Agent, query: str, history: 
 
     try:
         response = client.messages.create(
-            model="claude-sonnet-4-20250514",
+            model=OPENROUTER_MODEL,
             max_tokens=4096,
             system=agent.system_prompt,
             messages=messages,
             tools=tools,
         )
 
-        # Agentic loop: handle tool calls until we get a final text response
+        # Handle tool calls until the model returns a final text response.
         while response.stop_reason == "tool_use":
-            tool_use_blocks = [b for b in response.content if b.type == "tool_use"]
+            tool_use_blocks = [
+                block for block in response.content
+                if block.type == "tool_use"
+            ]
             tool_results = []
 
             for tool_use in tool_use_blocks:
@@ -224,66 +289,88 @@ async def run_agent_async(client: Anthropic, agent: Agent, query: str, history: 
                     continue
 
                 try:
-                    result = await session.call_tool(tool_use.name, tool_use.input)
+                    result = await session.call_tool(
+                        tool_use.name,
+                        tool_use.input,
+                    )
                     result_text = ""
                     for content in result.content:
                         if hasattr(content, "text"):
                             result_text += content.text
                         else:
                             result_text += str(content)
+
                     tool_results.append({
                         "type": "tool_result",
                         "tool_use_id": tool_use.id,
                         "content": result_text,
                     })
-                except Exception as e:
+                except Exception as error:
                     tool_results.append({
                         "type": "tool_result",
                         "tool_use_id": tool_use.id,
-                        "content": f"Error calling tool: {e}",
+                        "content": f"Error calling tool: {error}",
                         "is_error": True,
                     })
 
-            messages.append({"role": "assistant", "content": response.content})
-            messages.append({"role": "user", "content": tool_results})
+            messages.append({
+                "role": "assistant",
+                "content": response.content,
+            })
+            messages.append({
+                "role": "user",
+                "content": tool_results,
+            })
 
             response = client.messages.create(
-                model="claude-sonnet-4-20250514",
+                model=OPENROUTER_MODEL,
                 max_tokens=4096,
                 system=agent.system_prompt,
                 messages=messages,
                 tools=tools,
             )
 
-        # Extract final text
-        text_blocks = [b.text for b in response.content if hasattr(b, "text")]
+        text_blocks = [
+            block.text for block in response.content
+            if hasattr(block, "text")
+        ]
         return "\n".join(text_blocks) if text_blocks else "No response generated."
 
     finally:
         await stack.aclose()
 
 
-def run_agent(client: Anthropic, agent: Agent, query: str, history: list) -> str:
-    """Sync wrapper around the async agent runner."""
+def run_agent(
+    client: Anthropic,
+    agent: Agent,
+    query: str,
+    history: list,
+) -> str:
+    """Synchronous wrapper around the async agent runner."""
     loop = asyncio.new_event_loop()
     try:
-        return loop.run_until_complete(run_agent_async(client, agent, query, history))
+        return loop.run_until_complete(
+            run_agent_async(client, agent, query, history)
+        )
     finally:
         loop.close()
 
 
 def main():
     st.markdown("# \u2692\ufe0f Agent Forge")
-    st.markdown("**Specialized AI agents with MCP tool routing.** "
-                "Each agent connects to different MCP servers based on its expertise.")
+    st.markdown(
+        "**Specialized AI agents with MCP tool routing.** "
+        "Each agent connects to different MCP servers based on its expertise."
+    )
 
     # Sidebar
     with st.sidebar:
         st.header("\U0001f511 Configuration")
-        api_key = st.text_input("Anthropic API Key", type="password",
-                                help="Get yours at console.anthropic.com")
-        if api_key:
-            os.environ["ANTHROPIC_API_KEY"] = api_key
+        api_key = st.text_input(
+            "OpenRouter API Key",
+            type="password",
+            help="Get your key at openrouter.ai/keys",
+        )
 
         st.markdown("---")
         st.header("\U0001f916 Agents")
@@ -293,8 +380,8 @@ def main():
                 st.markdown(f"*System:* {agent.system_prompt[:100]}...")
                 if agent.mcp_servers:
                     st.markdown("**MCP Servers:**")
-                    for srv in agent.mcp_servers:
-                        st.markdown(f"- `{srv['name']}`")
+                    for server in agent.mcp_servers:
+                        st.markdown(f"- `{server['name']}`")
 
         st.markdown("---")
         st.markdown("Built with [cadre-ai](https://github.com/WeberG619/cadre-ai)")
@@ -307,27 +394,31 @@ def main():
             selected = st.selectbox(
                 "Choose Agent",
                 options=list(AGENTS.keys()),
-                format_func=lambda x: f"{AGENTS[x].icon} {AGENTS[x].name}",
+                format_func=lambda agent_id: (
+                    f"{AGENTS[agent_id].icon} {AGENTS[agent_id].name}"
+                ),
             )
 
     # Chat history per agent
     if "histories" not in st.session_state:
-        st.session_state.histories = {k: [] for k in AGENTS}
+        st.session_state.histories = {agent_id: [] for agent_id in AGENTS}
     if "messages" not in st.session_state:
         st.session_state.messages = []
 
     # Display chat
-    for msg in st.session_state.messages:
-        with st.chat_message(msg["role"], avatar=msg.get("avatar")):
-            st.markdown(msg["content"])
+    for message in st.session_state.messages:
+        with st.chat_message(
+            message["role"],
+            avatar=message.get("avatar"),
+        ):
+            st.markdown(message["content"])
 
     # Chat input
     if prompt := st.chat_input("Ask anything..."):
         if not api_key:
-            st.error("Please enter your Anthropic API key in the sidebar.")
+            st.error("Please enter your OpenRouter API key in the sidebar.")
             return
 
-        # Route to agent
         if mode == "Auto-Route":
             agent_id = classify_query(prompt)
         else:
@@ -335,36 +426,54 @@ def main():
 
         agent = AGENTS[agent_id]
 
-        # Show user message
-        st.session_state.messages.append({"role": "user", "content": prompt})
+        st.session_state.messages.append({
+            "role": "user",
+            "content": prompt,
+        })
         with st.chat_message("user"):
             st.markdown(prompt)
 
-        # Show routing info
         with st.chat_message("assistant", avatar=agent.icon):
             st.caption(f"Routed to **{agent.icon} {agent.name}**")
-            tools_info = ", ".join(s["name"] for s in agent.mcp_servers)
-            st.caption(f"MCP servers: {tools_info}" if tools_info else "No MCP servers")
+            servers = ", ".join(
+                server["name"] for server in agent.mcp_servers
+            )
+            st.caption(
+                f"MCP servers: {servers}"
+                if servers
+                else "No MCP servers"
+            )
 
-            client = Anthropic(api_key=api_key)
-            with st.spinner(f"{agent.name} is connecting to MCP servers..."):
+            client = Anthropic(
+                api_key=api_key,
+                base_url=OPENROUTER_BASE_URL,
+            )
+
+            with st.spinner(
+                f"{agent.name} is connecting to MCP servers..."
+            ):
                 response = run_agent(
-                    client, agent, prompt,
+                    client,
+                    agent,
+                    prompt,
                     st.session_state.histories[agent_id],
                 )
 
             st.markdown(response)
 
-        # Update history
-        st.session_state.histories[agent_id].append(
-            {"role": "user", "content": prompt}
-        )
-        st.session_state.histories[agent_id].append(
-            {"role": "assistant", "content": response}
-        )
-        st.session_state.messages.append(
-            {"role": "assistant", "content": response, "avatar": agent.icon}
-        )
+        st.session_state.histories[agent_id].append({
+            "role": "user",
+            "content": prompt,
+        })
+        st.session_state.histories[agent_id].append({
+            "role": "assistant",
+            "content": response,
+        })
+        st.session_state.messages.append({
+            "role": "assistant",
+            "content": response,
+            "avatar": agent.icon,
+        })
 
 
 if __name__ == "__main__":
