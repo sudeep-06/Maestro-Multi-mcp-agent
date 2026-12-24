@@ -211,6 +211,16 @@ def test_redaction_hides_explicit_and_pattern_keys():
     assert explicit not in message
 
 
+def test_low_credit_error_suggests_lowering_max_tokens():
+    message = af._friendly_error(
+        _ApiError("Error code: 402 - {'error': {'type': 'billing_error'}}", 402),
+        [],
+    )
+    assert "HTTP 402" in message
+    assert "Max response tokens" in message
+    assert "https://openrouter.ai/settings/credits" in message
+
+
 def test_mocked_tool_call_turn_through_agent_loop(monkeypatch):
     class Block:
         def __init__(self, **fields):

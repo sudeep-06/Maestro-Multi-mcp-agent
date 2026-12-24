@@ -72,14 +72,14 @@ The app does not stream model output; it waits for each model response and shows
 
 ## Configuration
 
-Read settings from environment variables or Streamlit secrets. For the OpenRouter key and model, the sidebar values take priority; an empty sidebar key falls back to the environment variable, then Streamlit secrets. Do not commit secrets.
+Read settings from environment variables or Streamlit secrets. For the OpenRouter key, model, and max response tokens, the sidebar values take priority; an empty sidebar key falls back to the environment variable, then Streamlit secrets. Do not commit secrets.
 
 | Variable | Required | Default | Purpose |
 |---|---|---|---|
 | `OPENROUTER_API_KEY` | Yes (or enter in sidebar) | — | OpenRouter API key. Also read from Streamlit secrets. |
 | `OPENROUTER_MODEL` | No | `anthropic/claude-sonnet-4.5` | OpenRouter model ID. Can be edited in the sidebar. |
 | `OPENROUTER_BASE_URL` | No | `https://openrouter.ai/api` | Anthropic-compatible API base URL. |
-| `OPENROUTER_MAX_TOKENS` | No | `4096` | Maximum response tokens per model call. |
+| `OPENROUTER_MAX_TOKENS` | No | `2048` | Maximum response tokens per model call. Can be edited in the sidebar as **Max response tokens**. Lower it if OpenRouter returns HTTP 402 (not enough credits). |
 | `OPENROUTER_TIMEOUT_SECONDS` | No | `90` | Request timeout for OpenRouter calls. |
 | `GITHUB_PERSONAL_ACCESS_TOKEN` | No | — | Token passed only to the GitHub MCP server. Also read from Streamlit secrets. |
 | `MCP_FILESYSTEM_ROOT` | No | System temp directory | Directory the filesystem MCP server can access. |
@@ -185,6 +185,7 @@ The Community Cloud deployment itself was not run as part of this change. If an 
 - **GitHub server skipped** — Set `GITHUB_PERSONAL_ACCESS_TOKEN` in the environment or Streamlit secrets, then restart the app or rerun the request.
 - **Fetch server times out on first use** — `uvx` downloads the package and its Python dependencies on first start. Raise `MCP_CONNECT_TIMEOUT_SECONDS` and try again.
 - **`ModuleNotFoundError: No module named 'pytest'` with a traceback pointing at `tests/test_agent_forge.py`** — The Streamlit app's **Main file path** is set to the test file. Set it to `streamlit_app.py` or `multi-mcp-agent-router-main/agent_forge.py`, save, and reboot the app. `pytest` is a development dependency in `requirements-dev.txt` and is not installed in production.
+- **OpenRouter 402 (not enough credits)** — OpenRouter rejected the request because the account cannot afford the requested `max_tokens`. Lower **Max response tokens** in the sidebar (or set `OPENROUTER_MAX_TOKENS`), or add credits at <https://openrouter.ai/settings/credits>. The default is now 2048 tokens.
 - **OpenRouter 401** — Check the key entered in the sidebar or `OPENROUTER_API_KEY`. OpenRouter 404 usually means the selected model ID is not available; update **OpenRouter model** or `OPENROUTER_MODEL`.
 
 ## Testing

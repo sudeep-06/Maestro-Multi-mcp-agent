@@ -34,7 +34,7 @@ except ImportError:  # Older mcp releases do not provide the helper.
 # OpenRouter settings
 DEFAULT_OPENROUTER_BASE_URL = "https://openrouter.ai/api"
 DEFAULT_OPENROUTER_MODEL = "anthropic/claude-sonnet-4.5"
-DEFAULT_OPENROUTER_MAX_TOKENS = 4096
+DEFAULT_OPENROUTER_MAX_TOKENS = 2048
 DEFAULT_OPENROUTER_TIMEOUT_SECONDS = 90.0
 DEFAULT_MAX_TOOL_ROUNDS = 8
 DEFAULT_MCP_CONNECT_TIMEOUT_SECONDS = 45.0
@@ -702,6 +702,12 @@ def _friendly_error(error: Exception, secrets: list[str]) -> str:
             "OpenRouter rejected the API key (HTTP 401). Check the key in the sidebar "
             "or OPENROUTER_API_KEY in the environment or Streamlit secrets."
         )
+    if status == 402:
+        return (
+            "OpenRouter says this account does not have enough credits for the "
+            "requested max tokens (HTTP 402). Lower 'Max response tokens' in the "
+            "sidebar, or add credits at https://openrouter.ai/settings/credits."
+        )
     if status == 403:
         return (
             "OpenRouter refused the request (HTTP 403). Check the API key permissions "
@@ -731,7 +737,7 @@ def main():
     base_url = get_config_value(
         "OPENROUTER_BASE_URL", DEFAULT_OPENROUTER_BASE_URL
     ).rstrip("/")
-    max_tokens = _positive_int_setting(
+    configured_max_tokens = _positive_int_setting(
         "OPENROUTER_MAX_TOKENS", DEFAULT_OPENROUTER_MAX_TOKENS
     )
 
@@ -776,6 +782,21 @@ def main():
             key="openrouter_model",
         )
         model = (model_input or "").strip() or DEFAULT_OPENROUTER_MODEL
+        max_tokens = int(
+            st.number_input(
+                "Max response tokens",
+                min_value=64,
+                max_value=65536,
+                value=min(max(configured_max_tokens, 64), 65536),
+                step=64,
+                help=(
+                    "Maximum response tokens per model call. Lower this value if "
+                    "OpenRouter returns HTTP 402 (not enough credits). "
+                    f"Default: {DEFAULT_OPENROUTER_MAX_TOKENS}."
+                ),
+                key="openrouter_max_tokens",
+            )
+        )
         st.caption(f"OpenRouter endpoint: {base_url}")
         if not get_config_value("GITHUB_PERSONAL_ACCESS_TOKEN"):
             st.caption(
