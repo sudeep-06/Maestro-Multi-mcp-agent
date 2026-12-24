@@ -182,6 +182,17 @@ The Community Cloud deployment itself was not run as part of this change. If an 
 - **Fetch server times out on first use** — `uvx` downloads the package and its Python dependencies on first start. Raise `MCP_CONNECT_TIMEOUT_SECONDS` and try again.
 - **OpenRouter 401** — Check the key entered in the sidebar or `OPENROUTER_API_KEY`. OpenRouter 404 usually means the selected model ID is not available; update **OpenRouter model** or `OPENROUTER_MODEL`.
 
+## Testing
+
+Install the development requirements and run the mocked test suite from the repository root:
+
+```bash
+pip install -r requirements-dev.txt
+python -m pytest -q
+```
+
+The tests mock OpenRouter and the MCP client, so they need no OpenRouter API key, GitHub token, network access, Node.js, or running MCP servers. They cover per-server MCP startup failures, `mcp` 2.x tool schema conversion, skipping the GitHub server without a token, configuration key lookup and redaction, and a mocked tool-call turn through the agent loop.
+
 ## Security considerations
 
 - Treat the OpenRouter API key and GitHub token as secrets. Do not put them in source files, commit them, or paste them into shared logs.
