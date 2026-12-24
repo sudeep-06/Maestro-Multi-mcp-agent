@@ -65,7 +65,7 @@ The app does not stream model output; it waits for each model response and shows
 
 - **Python 3.11 or newer.** Validation was done on Python 3.12 with the package ranges in `requirements.txt`.
 - **OpenRouter API key.** Create one at <https://openrouter.ai/keys>. This app was built for OpenRouter; an Anthropic API key is not used.
-- **Node.js 24 or newer and npm** (which provide `npx`). The GitHub and filesystem MCP server configs run with `npx -y`. The current `@modelcontextprotocol/server-filesystem` package (2.5.0) declares `node >=24` in its package metadata. Without `npx`, those servers report `Command not found: 'npx'` and the app continues without them.
+- **Node.js and npm** (which provide `npx`). The GitHub and filesystem MCP server configs run with `npx -y`. The filesystem server is pinned to `@modelcontextprotocol/server-filesystem@1.0.0`, which has no Node.js engine restriction; the latest 2.x releases require Node.js 24+, which Debian's packaged `nodejs` may not provide. The bundled MCP setup was verified with Node.js 18.20.8 and Node.js 24.13.0. Without `npx`, those servers report `Command not found: 'npx'` and the app continues without them.
 - **uv** (which provides `uvx`). The fetch MCP server runs `uvx mcp-server-fetch`. `requirements.txt` installs `uv`, so `uvx` is available after `pip install -r requirements.txt`. Without `uvx`, the fetch server reports `Command not found: 'uvx'`.
 - **GitHub personal access token** (optional). Needed only for the GitHub MCP server. Without it, the GitHub server is skipped with a warning and the specialist continues with its other tools.
 - **Network access** for OpenRouter, for the first `npx`/`uvx` package download, and for MCP servers that call remote services.
@@ -101,13 +101,14 @@ Read settings from environment variables or Streamlit secrets. For the OpenRoute
 
 | Server | Command | Used by | Requirements |
 |---|---|---|---|
-| `github` | `npx -y @modelcontextprotocol/server-github` | Code Reviewer, Security Auditor | `npx` and `GITHUB_PERSONAL_ACCESS_TOKEN`. Skipped with a warning if the token is not set. The npm package is marked archived and unmaintained on npm. |
-| `filesystem` | `npx -y @modelcontextprotocol/server-filesystem <root>` | Code Reviewer, Researcher, BIM Engineer | `npx` with Node.js 24 or newer (requirement of the latest npm package). `<root>` is `MCP_FILESYSTEM_ROOT` or the system temp directory. |
-| `fetch` | `uvx mcp-server-fetch` | Security Auditor, Researcher | `uvx` (from `uv`). Runs the official Python fetch server, `mcp-server-fetch` from PyPI. |
+| `github` | `npx -y @modelcontextprotocol/server-github@2025.4.8` | Code Reviewer, Security Auditor | `npx` and `GITHUB_PERSONAL_ACCESS_TOKEN`. Skipped with a warning if the token is not set. The npm package is marked archived and unmaintained on npm; it is pinned to its final release. |
+| `filesystem` | `npx -y @modelcontextprotocol/server-filesystem@1.0.0 <root>` | Code Reviewer, Researcher, BIM Engineer | `npx` and Node.js (tested with 18.20.8 and 24.13.0). Pinned to `1.0.0` because `2.x` requires Node.js 24+. `<root>` is `MCP_FILESYSTEM_ROOT` or the system temp directory. |
+| `fetch` | `uvx mcp-server-fetch==2026.12.18` | Security Auditor, Researcher | `uvx` (from `uv`). Runs the official Python fetch server, `mcp-server-fetch` from PyPI, in an isolated environment. |
 
 Notes:
 
-- Earlier versions used `npx -y @modelcontextprotocol/server-fetch`. That npm package is not published (HTTP 404), so that config could never start. The fetch entries now use the official `uvx mcp-server-fetch` server.
+- Earlier versions used `npx -y @modelcontextprotocol/server-fetch`. That npm package is not published (HTTP 404), so that config could never start. The fetch entries now use the official Python `uvx mcp-server-fetch` server.
+- All bundled MCP server versions are pinned to releases tested with `mcp` 2.4.1: `@modelcontextprotocol/server-github@2025.4.8`, `@modelcontextprotocol/server-filesystem@1.0.0`, and `mcp-server-fetch==2026.12.18`. The npm servers were tested on Node.js 18.20.8 and 24.13.0. The filesystem pin avoids the Node.js 24 requirement of `server-filesystem` 2.x. `npx` and `uvx` still download packages on first use.
 - Earlier versions also forwarded the whole host environment to MCP subprocesses and did not pass credentials explicitly. The GitHub server now receives only its token (from `GITHUB_PERSONAL_ACCESS_TOKEN` in the environment or secrets), and other host secrets stay out of MCP subprocesses.
 - MCP startup happens per server with a timeout. The app catches `ExceptionGroup` wrappers from `stdio_client`, reports the final underlying exception for that server, and closes any server that started but failed during tool discovery. The response shows which server connected, failed, or was skipped, and the agent continues with the remaining tools.
 - MCP tool schemas are converted for the Anthropic Messages API. The converter accepts both `input_schema` (used by `mcp` 2.x) and `inputSchema` (older `mcp` releases).
@@ -168,17 +169,17 @@ Streamlit reads `secrets.toml` from the project directory, the app script direct
 Deployment files in the repository root:
 
 - `requirements.txt` installs the Python packages, including `anthropic`, `mcp`, `streamlit`, and `uv`. `uv` provides `uvx` for the fetch MCP server.
-- `packages.txt` lists `nodejs` and `npm`. Streamlit Community Cloud installs listed OS packages with `apt-get`; this provides `npx` for the GitHub and filesystem MCP servers. The Node.js version comes from the host's Debian package repositories and depends on the image; it may be older than the Node.js 24 requirement of the latest filesystem MCP package. If the filesystem server fails on an older Node.js host, use a host with Node.js 24 or newer.
+- `packages.txt` lists `nodejs` and `npm`. Streamlit Community Cloud installs listed OS packages with `apt-get`; this provides `npx` for the GitHub and filesystem MCP servers. Because the filesystem server is pinned to `1.0.0` (no Node.js 24 requirement), the host's Debian `nodejs` package does not need to be version 24. Node.js 18 or newer is recommended; the pinned MCP servers were verified with Node.js 18.20.8 and 24.13.0.
 
 The Community Cloud deployment itself was not run as part of this change. If an MCP server still cannot start on the host, the app shows that server as failed or skipped and still answers with the remaining tools.
 
 ## Troubleshooting
 
-- **`Command not found: 'npx'`** — Node.js/npm is missing on the host. Install Node.js 24+ and npm locally, or keep `nodejs` and `npm` in `packages.txt` on Streamlit Community Cloud.
+- **`Command not found: 'npx'`** — Node.js/npm is missing on the host. Install Node.js (18 or newer) and npm locally, or keep `nodejs` and `npm` in `packages.txt` on Streamlit Community Cloud.
 - **`Command not found: 'uvx'`** — Install the Python dependencies from `requirements.txt` (which includes `uv`) or install uv separately.
-- **Filesystem or GitHub server fails on a deployment host** — Check the server status warning shown in the chat. On Community Cloud, hosts with Node.js older than 24 may not run the latest filesystem MCP package; use a host with Node.js 24+.
+- **Filesystem or GitHub server fails on a deployment host** — Check the server status warning shown in the chat. Both servers need `npx` from Node.js/npm. The pinned filesystem server `1.0.0` avoids the Node.js 24 requirement of 2.x; if the host's Node.js is older than 18, install a newer Node.js.
 - **GitHub server skipped** — Set `GITHUB_PERSONAL_ACCESS_TOKEN` in the environment or Streamlit secrets, then restart the app or rerun the request.
-- **Fetch server times out on first use** — `uvx` downloads the package (and possibly a Python interpreter) on first start. Raise `MCP_CONNECT_TIMEOUT_SECONDS` and try again.
+- **Fetch server times out on first use** — `uvx` downloads the package and its Python dependencies on first start. Raise `MCP_CONNECT_TIMEOUT_SECONDS` and try again.
 - **OpenRouter 401** — Check the key entered in the sidebar or `OPENROUTER_API_KEY`. OpenRouter 404 usually means the selected model ID is not available; update **OpenRouter model** or `OPENROUTER_MODEL`.
 
 ## Security considerations

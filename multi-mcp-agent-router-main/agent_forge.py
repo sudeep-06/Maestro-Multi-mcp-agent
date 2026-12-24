@@ -111,7 +111,8 @@ def _github_server() -> MCPServerConfig:
     return MCPServerConfig(
         name="github",
         command="npx",
-        args=("-y", "@modelcontextprotocol/server-github"),
+        # Pin the final archived release so every run resolves the tested version.
+        args=("-y", "@modelcontextprotocol/server-github@2025.4.8"),
         env_passthrough=("GITHUB_PERSONAL_ACCESS_TOKEN",),
         required_env=("GITHUB_PERSONAL_ACCESS_TOKEN",),
     )
@@ -121,7 +122,14 @@ def _filesystem_server() -> MCPServerConfig:
     return MCPServerConfig(
         name="filesystem",
         command="npx",
-        args=("-y", "@modelcontextprotocol/server-filesystem", DEFAULT_FILESYSTEM_ROOT),
+        # Pin 1.0.0: it has no Node.js engine restriction, while 2.x requires
+        # Node.js 24+ and Debian's packaged nodejs is often older. 1.0.0 was
+        # verified with mcp 2.4.1 on Node.js 18.20.8 and 24.13.0.
+        args=(
+            "-y",
+            "@modelcontextprotocol/server-filesystem@1.0.0",
+            DEFAULT_FILESYSTEM_ROOT,
+        ),
     )
 
 
@@ -129,7 +137,8 @@ def _fetch_server() -> MCPServerConfig:
     return MCPServerConfig(
         name="fetch",
         command="uvx",
-        args=("mcp-server-fetch",),
+        # Tested release; uvx installs it in an isolated environment.
+        args=("mcp-server-fetch==2026.12.18",),
     )
 
 
