@@ -62,8 +62,8 @@ OPENROUTER_HEADERS = {
 
 # Tool-capable OpenRouter models verified against the public model catalogue.
 RECOMMENDED_MODELS: tuple[tuple[str, str], ...] = (
-    ("anthropic/claude-sonnet-4.5", "Claude Sonnet 4.5 · balanced default"),
-    ("anthropic/claude-sonnet-5.6", "Claude Sonnet 5.6 · strongest Claude"),
+    ("anthropic/claude-sonnet-4.5", "Claude Sonnet 4.5 · default"),
+    ("anthropic/claude-sonnet-5.6", "Claude Sonnet 5.6"),
     ("anthropic/claude-haiku-5.5", "Claude Haiku 5.5 · fast"),
     ("openai/gpt-6.1-sol", "GPT-6.1 Sol"),
     ("openai/gpt-6.2-sol", "GPT-6.2 Sol"),
@@ -120,7 +120,8 @@ class Agent:
     name: str
     description: str
     system_prompt: str
-    icon: str = "\U0001f916"
+    icon: str = ":material/smart_toy:"
+    initials: str = "AI"
     mcp_servers: tuple[MCPServerConfig, ...] = ()
 
 
@@ -190,7 +191,8 @@ AGENTS = {
     "code_reviewer": Agent(
         name="Code Reviewer",
         description="Reviews code for bugs, anti-patterns, and maintainability",
-        icon="\U0001f50d",
+        icon=":material/code:",
+        initials="CR",
         system_prompt=(
             "You are an expert code reviewer. Analyze code for:\n"
             "- Bugs and logic errors\n"
@@ -207,7 +209,8 @@ AGENTS = {
     "security_auditor": Agent(
         name="Security Auditor",
         description="Scans for OWASP Top 10, injection, XSS, secrets, and auth issues",
-        icon="\U0001f6e1\ufe0f",
+        icon=":material/security:",
+        initials="SA",
         system_prompt=(
             "You are a security auditor specializing in application security.\n"
             "Check for:\n"
@@ -225,7 +228,8 @@ AGENTS = {
     "researcher": Agent(
         name="Researcher",
         description="Researches topics, fetches web content, and synthesizes information",
-        icon="\U0001f4da",
+        icon=":material/menu_book:",
+        initials="RS",
         system_prompt=(
             "You are a research assistant. Your job is to:\n"
             "- Fetch and analyze web content with the fetch tool when it is available\n"
@@ -241,7 +245,8 @@ AGENTS = {
     "bim_engineer": Agent(
         name="BIM Engineer",
         description="Works with building information models, Revit, and construction data",
-        icon="\U0001f3d7\ufe0f",
+        icon=":material/architecture:",
+        initials="BM",
         system_prompt=(
             "You are a BIM (Building Information Modeling) engineer.\n"
             "You specialize in:\n"
@@ -309,31 +314,26 @@ HOW_IT_WORKS_HTML = """
     <div class="how-step-title">You send a request</div>
     <div class="how-step-body">Type a question in the chat, or pick a suggested prompt. Add your OpenRouter key in the sidebar first.</div>
   </div>
-  <div class="how-arrow">&#8594;</div>
   <div class="how-step">
     <div class="how-num">02</div>
     <div class="how-step-title">Weighted intent routing</div>
     <div class="how-step-body">Auto-Route scores security, code, BIM, and research keywords. Manual mode lets you choose the specialist.</div>
   </div>
-  <div class="how-arrow">&#8594;</div>
   <div class="how-step">
     <div class="how-num">03</div>
     <div class="how-step-title">Scoped MCP servers</div>
     <div class="how-step-body">Only that specialist's MCP servers start over stdio. Tools are discovered and converted for the Messages API.</div>
   </div>
-  <div class="how-arrow">&#8594;</div>
   <div class="how-step">
     <div class="how-num">04</div>
     <div class="how-step-title">OpenRouter Messages API</div>
     <div class="how-step-body">The Anthropic SDK sends the system prompt, conversation history, and tool schemas to OpenRouter with your chosen model.</div>
   </div>
-  <div class="how-arrow">&#8594;</div>
   <div class="how-step">
     <div class="how-num">05</div>
     <div class="how-step-title">Grounded tool loop</div>
     <div class="how-step-body">Tool calls run against the live MCP sessions; real results return as tool results. The loop is capped (default 8 rounds).</div>
   </div>
-  <div class="how-arrow">&#8594;</div>
   <div class="how-step">
     <div class="how-num">06</div>
     <div class="how-step-title">Answer + status</div>
@@ -346,21 +346,21 @@ HOW_IT_WORKS_AGENTS_HTML = """
 <table class="how-agents">
   <thead><tr><th>Specialist</th><th>Work</th><th>MCP servers</th></tr></thead>
   <tbody>
-    <tr><td>&#128269; Code Reviewer</td><td>Bugs, maintainability, fixes</td><td><code>github</code>, <code>filesystem</code></td></tr>
-    <tr><td>&#128737; Security Auditor</td><td>OWASP, injection, secrets, auth</td><td><code>github</code>, <code>fetch</code></td></tr>
-    <tr><td>&#128218; Researcher</td><td>Web research, synthesis, citations</td><td><code>fetch</code>, <code>filesystem</code></td></tr>
-    <tr><td>&#127959; BIM Engineer</td><td>Revit workflows, coordination, documents</td><td><code>filesystem</code></td></tr>
+    <tr><td>Code Reviewer</td><td>Bugs, maintainability, fixes</td><td><code>github</code>, <code>filesystem</code></td></tr>
+    <tr><td>Security Auditor</td><td>OWASP, injection, secrets, auth</td><td><code>github</code>, <code>fetch</code></td></tr>
+    <tr><td>Researcher</td><td>Web research, synthesis, citations</td><td><code>fetch</code>, <code>filesystem</code></td></tr>
+    <tr><td>BIM Engineer</td><td>Revit workflows, coordination, documents</td><td><code>filesystem</code></td></tr>
   </tbody>
 </table>
 """
 
 LANDING_FLOW_HTML = """
-<div class="maestro-card-title" style="margin: 1.2rem 0 0.6rem 0;">The flow, in four steps</div>
-<div class="status-row" style="gap: 0.45rem;">
-  <span class="chip chip-ok">1 · Route by intent</span>
-  <span class="chip chip-ok">2 · Start scoped MCP tools</span>
-  <span class="chip chip-ok">3 · Reason via OpenRouter</span>
-  <span class="chip chip-ok">4 · Ground the answer</span>
+<div class="maestro-card-title" style="margin: 1.3rem 0 0.55rem 0;">The flow, in four steps</div>
+<div class="flow-steps">
+  <span class="flow-step-chip"><b>01</b> Route by intent</span>
+  <span class="flow-step-chip"><b>02</b> Start scoped MCP tools</span>
+  <span class="flow-step-chip"><b>03</b> Reason via OpenRouter</span>
+  <span class="flow-step-chip"><b>04</b> Ground the answer</span>
 </div>
 """
 
@@ -392,66 +392,86 @@ html, body, [class*="css"], .stApp, button, input, textarea, select {
   -webkit-font-smoothing: antialiased;
 }
 
-.stApp { background: var(--m-bg); color: var(--m-text); }
+/* Keep one coherent Apple-style light surface regardless of OS color scheme. */
+.stApp, [data-testid="stAppViewContainer"], [data-testid="stMain"] {
+  background: var(--m-bg) !important;
+  color: var(--m-text) !important;
+}
 
-[data-testid="stHeader"] { background: transparent; }
+[data-testid="stHeader"] { background: transparent !important; }
 [data-testid="stToolbar"], [data-testid="stDecoration"],
 [data-testid="stStatusWidget"], footer { display: none !important; }
 
 .block-container {
-  max-width: 1040px;
-  padding-top: 2.2rem;
+  max-width: 1020px;
+  padding-top: 1.1rem;
   padding-bottom: 7rem;
 }
 
 /* Sidebar */
 [data-testid="stSidebar"] {
-  background: rgba(245, 245, 247, 0.88);
+  background: rgba(245, 245, 247, 0.94) !important;
   backdrop-filter: saturate(180%) blur(20px);
   -webkit-backdrop-filter: saturate(180%) blur(20px);
   border-right: 1px solid var(--m-border);
 }
-[data-testid="stSidebar"] > div:first-child { padding-top: 1.4rem; }
-[data-testid="stSidebar"] hr { border-color: var(--m-border); margin: 1rem 0; }
+[data-testid="stSidebarHeader"] {
+  height: auto !important;
+  min-height: 0 !important;
+  padding: 0.45rem 1rem 0 1rem !important;
+}
+[data-testid="stSidebarContent"] { padding-top: 0 !important; }
+[data-testid="stSidebar"] hr { border-color: var(--m-border); margin: 0.9rem 0; }
 [data-testid="stSidebar"] .stMarkdown h3,
 [data-testid="stSidebar"] h3 {
-  font-size: 0.72rem;
-  font-weight: 600;
-  letter-spacing: 0.08em;
+  font-size: 0.7rem;
+  font-weight: 650;
+  letter-spacing: 0.09em;
   text-transform: uppercase;
   color: var(--m-muted);
-  margin: 0.35rem 0 0.55rem 0;
+  margin: 0.45rem 0 0.4rem 0;
+  padding: 0;
+}
+[data-testid="stSidebar"] label p {
+  font-size: 0.82rem;
+  font-weight: 550;
+  color: var(--m-text);
+}
+[data-testid="stSidebar"] [data-testid="stCaptionContainer"] p {
+  font-size: 0.76rem;
+  color: var(--m-muted);
 }
 
 .maestro-brand {
   display: flex;
   align-items: center;
   gap: 0.7rem;
-  margin: 0.1rem 0 0.9rem 0;
+  margin: 0.15rem 0 0.75rem 0;
 }
 .maestro-mark {
-  width: 38px;
-  height: 38px;
-  border-radius: 11px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
   background: linear-gradient(145deg, #0071e3 0%, #64d2ff 100%);
   color: #fff;
   display: flex;
   align-items: center;
   justify-content: center;
   font-weight: 700;
-  font-size: 1.05rem;
+  font-size: 1rem;
   letter-spacing: -0.02em;
-  box-shadow: 0 6px 16px rgba(0, 113, 227, 0.28);
+  box-shadow: 0 6px 16px rgba(0, 113, 227, 0.26);
   flex: 0 0 auto;
 }
 .maestro-brand-name {
-  font-size: 1.15rem;
+  font-size: 1.12rem;
   font-weight: 650;
   letter-spacing: -0.02em;
   line-height: 1.15;
+  color: var(--m-text);
 }
 .maestro-brand-sub {
-  font-size: 0.74rem;
+  font-size: 0.73rem;
   color: var(--m-muted);
   line-height: 1.3;
 }
@@ -459,33 +479,33 @@ html, body, [class*="css"], .stApp, button, input, textarea, select {
 /* Hero */
 .maestro-hero {
   text-align: center;
-  padding: 1.5rem 0 1.6rem 0;
+  padding: 0.65rem 0 0.95rem 0;
 }
 .maestro-eyebrow {
-  font-size: 0.74rem;
-  font-weight: 600;
+  font-size: 0.72rem;
+  font-weight: 650;
   letter-spacing: 0.14em;
   text-transform: uppercase;
   color: var(--m-accent);
-  margin-bottom: 0.55rem;
+  margin-bottom: 0.4rem;
 }
 .maestro-hero h1 {
-  font-size: clamp(2.6rem, 5.2vw, 4.1rem);
+  font-size: clamp(2.45rem, 4.8vw, 3.65rem);
   font-weight: 700;
   letter-spacing: -0.045em;
-  line-height: 1.02;
-  margin: 0 0 0.7rem 0;
+  line-height: 1.03;
+  margin: 0 0 0.55rem 0;
   padding: 0;
-  background: linear-gradient(180deg, #1d1d1f 0%, #4a4a4f 100%);
+  background: linear-gradient(180deg, #1d1d1f 0%, #55555a 100%);
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
 }
 .maestro-hero p {
-  font-size: 1.12rem;
+  font-size: 1.04rem;
   line-height: 1.5;
   color: var(--m-muted);
-  max-width: 620px;
+  max-width: 560px;
   margin: 0 auto;
 }
 
@@ -493,18 +513,18 @@ html, body, [class*="css"], .stApp, button, input, textarea, select {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 0.5rem;
-  margin: 0.2rem 0 1.1rem 0;
+  gap: 0.45rem;
+  margin: 0.1rem 0 0.7rem 0;
 }
 .maestro-pill {
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;
-  padding: 0.32rem 0.72rem;
+  padding: 0.3rem 0.7rem;
   border-radius: 999px;
   background: var(--m-surface);
   border: 1px solid var(--m-border);
-  font-size: 0.78rem;
+  font-size: 0.76rem;
   color: var(--m-muted);
   white-space: nowrap;
 }
@@ -521,10 +541,10 @@ html, body, [class*="css"], .stApp, button, input, textarea, select {
   border: 1px solid var(--m-border);
   background: var(--m-surface-2);
   border-radius: 16px;
-  padding: 0.85rem 1.05rem;
+  padding: 0.8rem 1.05rem;
   color: var(--m-muted);
-  font-size: 0.92rem;
-  margin: 0.2rem 0 1rem 0;
+  font-size: 0.9rem;
+  margin: 0.15rem 0 0.9rem 0;
 }
 .maestro-callout strong { color: var(--m-text); }
 
@@ -536,16 +556,34 @@ div[data-testid="stVerticalBlockBorderWrapper"] {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.03), 0 10px 28px rgba(0, 0, 0, 0.035);
 }
 .maestro-card-title {
-  font-size: 1rem;
+  font-size: 0.98rem;
   font-weight: 650;
   letter-spacing: -0.01em;
   margin-bottom: 0.2rem;
+  color: var(--m-text);
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
 }
 .maestro-card-sub {
-  font-size: 0.84rem;
+  font-size: 0.82rem;
   color: var(--m-muted);
   line-height: 1.45;
   min-height: 2.4em;
+}
+.agent-monogram {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--m-accent-soft);
+  color: var(--m-accent);
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  flex: 0 0 auto;
 }
 
 /* Chat */
@@ -593,6 +631,31 @@ div[data-testid="stVerticalBlockBorderWrapper"] {
 .chip-warn { background: var(--m-warn-soft); color: var(--m-warn); }
 .chip-err { background: var(--m-err-soft); color: var(--m-err); }
 
+.flow-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+  margin-bottom: 0.55rem;
+}
+.flow-step-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.34rem 0.72rem;
+  border-radius: 999px;
+  background: var(--m-accent-soft);
+  color: var(--m-accent);
+  font-size: 0.78rem;
+  font-weight: 550;
+  border: 1px solid rgba(0, 113, 227, 0.12);
+}
+.flow-step-chip b {
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  opacity: 0.75;
+}
+
 /* Controls */
 .stButton > button {
   border-radius: 999px;
@@ -617,21 +680,28 @@ div[data-testid="stVerticalBlockBorderWrapper"] {
 div[data-baseweb="select"] > div,
 .stTextInput input, .stNumberInput input {
   border-radius: 11px !important;
+  background: #fff !important;
+  color: var(--m-text) !important;
 }
+div[data-baseweb="select"] span { color: var(--m-text); }
 
+[data-testid="stBottom"], [data-testid="stBottom"] > div,
+[data-testid="stBottomBlockContainer"] {
+  background: transparent !important;
+}
+[data-testid="stBottomBlockContainer"] { padding-bottom: 1rem; }
 [data-testid="stChatInput"] {
   border-radius: 999px !important;
   border: 1px solid rgba(0, 0, 0, 0.12) !important;
-  background: rgba(255, 255, 255, 0.96) !important;
+  background: #ffffff !important;
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.08) !important;
 }
-[data-testid="stChatInput"] > div { border-radius: 999px !important; }
-[data-testid="stChatInput"] textarea { background: transparent !important; }
-[data-testid="stBottom"] > div { background: transparent !important; }
+[data-testid="stChatInput"] > div { border-radius: 999px !important; background: transparent !important; }
+[data-testid="stChatInput"] textarea { background: transparent !important; color: var(--m-text) !important; }
+[data-testid="stChatInput"] button { background: var(--m-surface) !important; border-radius: 50% !important; }
 
 /* How it works */
-.how-cta { text-align: center; margin: 0.1rem 0 1.25rem 0; }
-.how-cta .how-hint { font-size: 0.8rem; color: var(--m-muted); margin-top: 0.4rem; }
+.how-cta { text-align: center; margin: 0.1rem 0 1rem 0; }
 
 .how-flow {
   display: grid;
@@ -663,6 +733,7 @@ div[data-baseweb="select"] > div,
   font-weight: 650;
   letter-spacing: -0.01em;
   margin-bottom: 0.25rem;
+  color: var(--m-text);
 }
 .how-step-body {
   font-size: 0.8rem;
@@ -687,6 +758,7 @@ div[data-baseweb="select"] > div,
   text-align: left;
   padding: 0.5rem 0.6rem;
   border-bottom: 1px solid var(--m-border);
+  color: var(--m-text);
 }
 .how-agents th {
   font-size: 0.7rem;
@@ -705,33 +777,13 @@ div[data-baseweb="select"] > div,
   border-radius: 24px !important;
   border: 1px solid var(--m-border) !important;
   box-shadow: 0 30px 90px rgba(0, 0, 0, 0.22) !important;
+  background: #ffffff !important;
 }
+[data-testid="stDialog"] p, [data-testid="stDialog"] h4, [data-testid="stDialog"] td { color: var(--m-text); }
 
 @media (max-width: 760px) {
   .how-flow { grid-template-columns: 1fr; }
   .how-arrow { transform: rotate(90deg); padding: 0.1rem 0; }
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --m-bg: #000000;
-    --m-surface: #1c1c1e;
-    --m-surface-2: #141416;
-    --m-border: rgba(255, 255, 255, 0.10);
-    --m-text: #f5f5f7;
-    --m-muted: #a1a1a6;
-  }
-  .stApp { background: var(--m-bg); color: var(--m-text); }
-  .maestro-hero h1 {
-    background: linear-gradient(180deg, #f5f5f7 0%, #a1a1a6 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-  }
-  div[data-testid="stVerticalBlockBorderWrapper"] { background: #111113; }
-  [data-testid="stSidebar"] { background: rgba(28, 28, 30, 0.88); }
-  .stButton > button { background: #1c1c1e; color: #f5f5f7; }
-  [data-testid="stChatInput"] { background: rgba(28, 28, 30, 0.96) !important; }
 }
 </style>
 """
@@ -1537,8 +1589,8 @@ def _render_hero() -> None:
         <div class="maestro-hero">
           <div class="maestro-eyebrow">Multi-MCP Agent Router</div>
           <h1>{html.escape(APP_NAME)}</h1>
-          <p>{html.escape(APP_TAGLINE)}. Every request is routed to a specialist
-          agent with narrowly scoped MCP tools.</p>
+          <p>{html.escape(APP_TAGLINE)} Every request goes to a specialist
+          with narrowly scoped MCP tools.</p>
         </div>
         """,
         unsafe_allow_html=True,
@@ -1554,7 +1606,6 @@ def _render_pills(api_key: str, model: str, max_tokens: int) -> None:
           <span class="maestro-pill {key_class}"><span class="dot"></span>{key_label}</span>
           <span class="maestro-pill"><strong>Model</strong> {html.escape(model)}</span>
           <span class="maestro-pill"><strong>Max tokens</strong> {int(max_tokens)}</span>
-          <span class="maestro-pill"><strong>Agents</strong> {len(AGENTS)}</span>
         </div>
         """,
         unsafe_allow_html=True,
@@ -1623,7 +1674,9 @@ def _render_suggestions() -> None:
             with column:
                 with st.container(border=True):
                     st.markdown(
-                        f'<div class="maestro-card-title">{agent.icon} {html.escape(title)}</div>'
+                        f'<div class="maestro-card-title">'
+                        f'<span class="agent-monogram">{html.escape(agent.initials)}</span>'
+                        f"{html.escape(title)}</div>"
                         f'<div class="maestro-card-sub">{html.escape(agent.name)} · '
                         f"{html.escape(agent.description)}</div>",
                         unsafe_allow_html=True,
@@ -1639,7 +1692,7 @@ def _render_suggestions() -> None:
 
 def _render_sidebar_agents() -> None:
     for agent in AGENTS.values():
-        with st.expander(f"{agent.icon} {agent.name}"):
+        with st.expander(agent.name):
             st.markdown(f"**{agent.description}**")
             if agent.mcp_servers:
                 st.markdown("**MCP servers**")
@@ -1682,11 +1735,7 @@ def main():
             """,
             unsafe_allow_html=True,
         )
-        if st.button(
-            "\u2139\ufe0f How it works",
-            use_container_width=True,
-            key="how_sidebar",
-        ):
+        if st.button("How it works", use_container_width=True, key="how_sidebar"):
             show_how_it_works()
 
         st.markdown("### Connection")
@@ -1832,9 +1881,7 @@ def main():
             selected = st.selectbox(
                 "Choose agent",
                 options=list(AGENTS.keys()),
-                format_func=lambda agent_id: (
-                    f"{AGENTS[agent_id].icon} {AGENTS[agent_id].name}"
-                ),
+                format_func=lambda agent_id: AGENTS[agent_id].name,
                 key="manual_agent",
             )
 
@@ -1857,18 +1904,14 @@ def main():
     _render_hero()
     _render_pills(api_key, model, max_tokens)
 
-    cta_left, cta_center, cta_right = st.columns([1, 2, 1])
+    cta_left, cta_center, cta_right = st.columns([2.2, 1.6, 2.2])
     with cta_center:
         if st.button(
             "How it works",
             key="how_main",
-            use_container_width=False,
+            use_container_width=True,
         ):
             show_how_it_works()
-        st.markdown(
-            '<div class="how-hint">See how requests are routed to specialist agents</div>',
-            unsafe_allow_html=True,
-        )
 
     if mode == "Auto-Route":
         st.caption(
@@ -1879,8 +1922,7 @@ def main():
         active_agent = AGENTS.get(selected or "researcher")
         if active_agent:
             st.caption(
-                f"Manual routing: every request goes to {active_agent.icon} "
-                f"**{active_agent.name}**."
+                f"Manual routing: every request goes to **{active_agent.name}**."
             )
 
     if not api_key:
@@ -1915,7 +1957,7 @@ def main():
     if not st.session_state.messages:
         _render_suggestions()
         st.markdown(LANDING_FLOW_HTML, unsafe_allow_html=True)
-        if st.button("Explore the full flow", key="how_landing"):
+        if st.button("How it works", key="how_landing"):
             show_how_it_works()
 
     # Chat input
@@ -1947,7 +1989,7 @@ def main():
 
         with st.chat_message("assistant", avatar=agent.icon):
             st.markdown(
-                f'<div class="agent-badge">{agent.icon} {html.escape(agent.name)}</div>',
+                f'<div class="agent-badge">{html.escape(agent.name)}</div>',
                 unsafe_allow_html=True,
             )
             servers = ", ".join(server.name for server in agent.mcp_servers)
