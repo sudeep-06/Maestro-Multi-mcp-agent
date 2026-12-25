@@ -316,3 +316,263 @@ def test_mocked_tool_call_turn_through_agent_loop(monkeypatch):
             "content": "file says hello",
         }
     ]
+    assert "temperature" not in first
+
+
+def test_connect_timeout_is_isolated_and_other_servers_still_connect(monkeypatch):
+    agent = af.Agent(
+        name="Timeout",
+        description="",
+        system_prompt="",
+        mcp_servers=(
+            af.MCPServerConfig(name="slow", command="npx", args=("slow",)),
+            af.MCPServerConfig(name="fast", command="uvx", args=("fast",)),
+        ),
+    )
+    monkeypatch.setenv("MCP_CONNECT_TIMEOUT_SECONDS", "0.05")
+    monkeypatch.setattr(af.shutil, "which", lambda command: f"/usr/bin/{command}")
+
+    class SlowTransport:
+        async def __aenter__(self):
+            await asyncio.sleep(5)
+            return (object(), object())
+
+        async def __aexit__(self, *exc_info):
+            return False
+
+    def fake_transport(params):
+        if params.args and params.args[0] == "slow":
+            return SlowTransport()
+        return _FakeTransport()
+
+    tool = MCPTool(
+        name="read_file",
+        description="Read a file",
+        input_schema={"type": "object", "properties": {}},
+    )
+    monkeypatch.setattr(af, "stdio_client", fake_transport)
+    monkeypatch.setattr(af, "ClientSession", lambda read, write: _FakeSession([tool]))
+
+    async def scenario():
+        stacks, tools, sessions, statuses = await af.connect_mcp_servers(agent)
+        try:
+            return tools, sessions, statuses
+        finally:
+            # AnyIO cancel scopes are nested in the task: close in LIFO order.
+            for stack in reversed(stacks):
+                await stack.aclose()
+
+    tools, sessions, statuses = asyncio.run(scenario())
+    by_name = {status.name: status for status in statuses}
+
+    assert by_name["slow"].state == "failed"
+    assert "Timed out" in by_name["slow"].detail
+    assert by_name["fast"].state == "connected"
+    assert by_name["fast"].tools == ("read_file",)
+    assert list(sessions) == ["read_file"]
+
+
+def test_tool_names_are_sanitized_and_collisions_are_namespaced(monkeypatch):
+    agent = af.Agent(
+        name="Tools",
+        description="",
+        system_prompt="",
+        mcp_servers=(
+            af.MCPServerConfig(name="alpha", command="npx", args=("alpha",)),
+            af.MCPServerConfig(name="beta", command="npx", args=("beta",)),
+        ),
+    )
+    monkeypatch.setattr(af.shutil, "which", lambda command: f"/usr/bin/{command}")
+
+    class RecordingSession(_FakeSession):
+        def __init__(self, tools, label):
+            super().__init__(tools)
+            self.label = label
+            self.calls = []
+
+        async def call_tool(self, name, arguments):
+            self.calls.append((name, arguments))
+            return SimpleNamespace(content=[], isError=False)
+
+    alpha_tool = MCPTool(
+        name="read.file",
+        description="Read",
+        input_schema={"type": "object", "properties": {}},
+    )
+    beta_tool = MCPTool(
+        name="read_file",
+        description="Read",
+        input_schema={"type": "object", "properties": {}},
+    )
+    beta_same = MCPTool(
+        name="read.file",
+        description="Read",
+        input_schema={"type": "object", "properties": {}},
+    )
+    sessions_created = {}
+
+    def fake_transport(params):
+        return _FakeTransport()
+
+    def fake_session(read, write):
+        # The server label is not passed to ClientSession, so use the order of
+        # calls: first two sessions are alpha, the third is beta.
+        idx = len(sessions_created)
+        tools = [alpha_tool] if idx == 0 else [beta_tool, beta_same]
+        session = RecordingSession(tools, "alpha" if idx == 0 else "beta")
+        sessions_created[idx] = session
+        return session
+
+    monkeypatch.setattr(af, "stdio_client", fake_transport)
+    monkeypatch.setattr(af, "ClientSession", fake_session)
+
+    async def scenario():
+        stacks, tools, session_map, statuses = await af.connect_mcp_servers(agent)
+        calls = []
+        for exposed_name, session in session_map.items():
+            await session.call_tool(exposed_name, {"x": 1})
+        for session in sessions_created.values():
+            calls.extend(session.calls)
+        for stack in reversed(stacks):
+            await stack.aclose()
+        return tools, session_map, statuses, calls
+
+    tools, session_map, statuses, calls = asyncio.run(scenario())
+    names = [tool["name"] for tool in tools]
+    for name in names:
+        assert af.re.fullmatch(r"[A-Za-z0-9_-]{1,64}", name)
+
+    # read.file -> read_file from alpha; beta's read_file and read.file are renamed.
+    assert names[0] == "read_file"
+    assert len(set(names)) == 3
+    assert set(session_map) == set(names)
+    assert all(status.state == "connected" for status in statuses)
+    # Aliases still call the original MCP tool names.
+    assert ("read.file", {"x": 1}) in calls
+
+
+def test_max_tool_rounds_requests_final_answer_without_tools(monkeypatch):
+    monkeypatch.setenv("AGENT_MAX_TOOL_ROUNDS", "1")
+
+    class Block:
+        def __init__(self, **fields):
+            self.__dict__.update(fields)
+
+    class Response:
+        def __init__(self, content, stop_reason):
+            self.content = content
+            self.stop_reason = stop_reason
+
+    class FakeSession:
+        async def call_tool(self, name, arguments):
+            return SimpleNamespace(content=[SimpleNamespace(text="partial data")], isError=False)
+
+    class FakeMessages:
+        def __init__(self):
+            self.calls = []
+
+        def create(self, **kwargs):
+            self.calls.append({**kwargs, "messages": list(kwargs.get("messages", []))})
+            if "tools" in kwargs:
+                return Response(
+                    [Block(type="tool_use", id=f"toolu_{len(self.calls)}", name="read_file", input={})],
+                    "tool_use",
+                )
+            return Response([Block(type="text", text="Final synthesized answer.")], "end_turn")
+
+    async def fake_connect(agent):
+        return [], [{"name": "read_file", "description": "", "input_schema": {}}], {"read_file": FakeSession()}, []
+
+    monkeypatch.setattr(af, "connect_mcp_servers", fake_connect)
+    client = SimpleNamespace(messages=FakeMessages())
+    result = asyncio.run(
+        af.run_agent_async(
+            client,
+            af.AGENTS["code_reviewer"],
+            "Read notes",
+            [],
+            model="test/model",
+            max_tokens=128,
+            temperature=0.2,
+        )
+    )
+
+    assert result.text.startswith("Final synthesized answer.")
+    assert "tool rounds" in result.text
+    assert len(client.messages.calls) == 3
+    assert client.messages.calls[0]["temperature"] == 0.2
+    final_call = client.messages.calls[-1]
+    assert "tools" not in final_call
+    assert "tool-call limit" in final_call["messages"][-1]["content"]
+    # The assistant message before the nudge must not contain unanswered tool_use blocks.
+    assert all(block["type"] != "tool_use" for block in final_call["messages"][-2]["content"])
+
+
+def test_serialize_content_blocks_keeps_only_safe_anthropic_fields():
+    blocks = [
+        {"type": "text", "text": "hello", "cache_control": {"type": "ephemeral"}},
+        {"type": "tool_use", "id": "t1", "name": "read_file", "input": {"path": "a"}, "extra": 1},
+        {"type": "thinking", "thinking": "secret thoughts", "signature": "sig"},
+    ]
+    assert af._serialize_content_blocks(blocks) == [
+        {"type": "text", "text": "hello"},
+        {"type": "tool_use", "id": "t1", "name": "read_file", "input": {"path": "a"}},
+    ]
+
+
+@pytest.mark.parametrize(
+    ("query", "expected"),
+    [
+        ("Who is the author of this paper?", "researcher"),
+        ("Review this process for bugs", "code_reviewer"),
+        ("Check this code for SQL injection vulnerabilities", "security_auditor"),
+        ("Design a BIM clash detection workflow in Revit", "bim_engineer"),
+        ("Explain software architecture and refactor this code", "code_reviewer"),
+        ("Summarize the latest AI news", "researcher"),
+        ("Set up authentication and authorization checks", "security_auditor"),
+        ("Analyze the login handler for XSS and CSRF", "security_auditor"),
+        ("Open a pull request review for the refactor", "code_reviewer"),
+    ],
+)
+def test_classify_query_routes_by_weighted_keywords(query, expected):
+    assert af.classify_query(query) == expected
+
+
+def test_friendly_error_explains_timeouts_and_connection_failures():
+    class APITimeoutError(Exception):
+        pass
+
+    class APIConnectionError(Exception):
+        pass
+
+    timeout_message = af._friendly_error(APITimeoutError("read timed out"), [])
+    assert "timed out" in timeout_message.lower()
+    connection_message = af._friendly_error(APIConnectionError("refused"), [])
+    assert "Could not connect" in connection_message
+
+
+def test_format_key_info_summarizes_usage_and_limit():
+    text = af._format_key_info(
+        {"label": "my-key", "usage": 1.25, "limit": 10.0, "is_free_tier": False}
+    )
+    assert "my-key" in text
+    assert "$1.2500" in text
+    assert "$10.00" in text
+
+    unlimited = af._format_key_info({"label": "dev", "usage": 0.0, "limit": None})
+    assert "no spend limit" in unlimited
+
+
+def test_trim_history_keeps_recent_user_assistant_pairs():
+    history = [
+        {"role": "assistant", "content": "orphan"},
+        {"role": "user", "content": "q1"},
+        {"role": "assistant", "content": "a1"},
+        {"role": "user", "content": "q2"},
+        {"role": "assistant", "content": "a2"},
+        {"role": "user", "content": "q3"},
+    ]
+    trimmed = af._trim_history(history, max_messages=3)
+    assert trimmed[0]["role"] == "user"
+    assert trimmed[-1]["content"] == "q3"
+    assert all(item["role"] in {"user", "assistant"} for item in trimmed)

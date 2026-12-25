@@ -1,4 +1,4 @@
-"""Streamlit Community Cloud entry point for the Multi-MCP Agent Forge app."""
+"""Streamlit entry point for Maestro - Multi-MCP Agent Router."""
 
 from pathlib import Path
 import runpy

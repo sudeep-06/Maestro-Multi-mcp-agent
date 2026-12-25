@@ -1,8 +1,8 @@
 <div align="center">
 
-# 🧭 Multi-MCP Agent Router
+# Maestro
 
-### Route requests to specialist agents with narrowly scoped MCP tool access
+### Multi-MCP Agent Router — specialist agents, precisely routed
 
 [![Python](https://img.shields.io/badge/Python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![Streamlit](https://img.shields.io/badge/UI-Streamlit-FF4B4B?logo=streamlit&logoColor=white)](https://streamlit.io/)
@@ -11,11 +11,44 @@
 
 </div>
 
-## Overview
+Maestro is a Streamlit app that routes each request to one of four specialist agents. Each specialist has its own system prompt and its own narrowly scoped MCP servers. Maestro starts only that specialist's servers over stdio, discovers their tools, and lets the model call them through OpenRouter's Anthropic-compatible Messages API using the Anthropic Python SDK.
 
-Multi-MCP Agent Router is a Streamlit app that routes each request to one of four specialist agents. Each specialist has its own system prompt and its own set of MCP servers. The app starts only those MCP servers over stdio, discovers their tools, and lets the model call them through the Anthropic Messages API.
+The interface uses a restrained Apple-inspired design system (SF-style typography, translucent sidebar, soft surfaces, rounded cards, status chips, and a **How it works** modal sheet).
 
-The LLM provider is **OpenRouter**. The app uses the Anthropic Python SDK, configured to send Messages API requests to `https://openrouter.ai/api` (the SDK appends `/v1/messages`). The default model is `anthropic/claude-sonnet-4.5`, and the model is configurable in the sidebar, with `OPENROUTER_MODEL`, or in Streamlit secrets.
+## How it works
+
+Open **How it works** in the main app, sidebar, or landing page for the interactive walkthrough. In short:
+
+```text
+  User request
+       │
+       ▼
+  Weighted intent router (Auto-Route)  ──or──  Manual agent choice
+       │
+       ▼
+  Specialist agent (own system prompt)
+       │
+       ▼
+  Scoped stdio MCP servers (only this agent's servers start)
+       │
+       ▼
+  Anthropic SDK ──► OpenRouter Messages API
+       │
+       ▼
+  Tool-use loop (real MCP tool results fed back to the model)
+       │
+       ▼
+  Grounded answer + MCP server status chips
+```
+
+1. **Route.** In **Auto-Route**, `classify_query()` scores weighted word-boundary keywords for security, code, BIM, and research; critical security terms win ties. In **Manual**, choose the specialist in the sidebar.
+2. **Authorize.** If no OpenRouter API key is present, Maestro shows a setup callout and sends nothing; no MCP server starts. The sidebar has a **Verify key** check against OpenRouter's `/api/v1/key` endpoint.
+3. **Start only the needed MCP servers.** `connect_mcp_servers()` starts each server independently with a startup timeout. A missing command, missing credential, timeout, or crash is isolated to that server and reported as `failed` or `skipped`; other servers continue.
+4. **Call OpenRouter.** `Anthropic(api_key=..., base_url=..., default_headers=...)` sends the specialist's system prompt, that agent's recent conversation history, the temperature and max-token settings, and the discovered tools as Anthropic tool definitions to `https://openrouter.ai/api/v1/messages`.
+5. **Run the tool loop.** `tool_use` blocks are dispatched to the matching MCP session, and real tool output is returned as `tool_result` blocks until the model produces final text. The loop is capped by `AGENT_MAX_TOOL_ROUNDS` (default 8) and then asks the model for a grounded final answer without tools.
+6. **Show the result.** Maestro renders the answer, a status chip per MCP server, and saves the user/assistant text pair in that specialist's history. All server processes and sessions are closed in LIFO order when the run ends.
+
+The app does not stream tokens; it waits for each model response and shows the final answer. Prompts instruct the model to ground claims in actual tool output, cite fetched URLs, and explicitly state what could not be verified instead of guessing.
 
 ## Specialist agents
 
@@ -26,94 +59,64 @@ The LLM provider is **OpenRouter**. The app uses the Anthropic Python SDK, confi
 | Researcher | Gather and organize information | Fetch, filesystem |
 | BIM Engineer | Handle BIM/Revit-related tasks | Filesystem |
 
-## Routing architecture
+## UI highlights
 
-```text
-                 User request
-                      │
-                      ▼
-                 Intent router (keyword based)
-                      │
-       ┌──────────────┼──────────────┐
-       ▼              ▼              ▼
-  Code review     Security       Research / BIM
-       │           audit              │
-       ▼              ▼              ▼
-  Scoped MCP     Scoped MCP       Scoped MCP
-    tools           tools             tools
-       └──────────────┼──────────────┘
-                      ▼
-     Anthropic SDK → OpenRouter Messages API
-                      │
-                      ▼
-                Streamlit UI
-```
-
-## How a request runs
-
-1. The user sends a message. With **Auto-Route**, `classify_query()` picks the specialist by keywords. Security keywords always send the request to the Security Auditor. With **Manual**, the user picks the specialist in the sidebar.
-2. If no OpenRouter API key is found, the app shows an error and sends nothing. No MCP server starts.
-3. `connect_mcp_servers()` starts each MCP server for that specialist in its own process. A server that is missing a command or credential, times out, or fails to start is recorded as `failed` or `skipped`; the other servers still start.
-4. The app builds an `Anthropic(api_key=..., base_url=...)` client and calls `client.messages.create()` with the specialist's system prompt, that specialist's conversation history, and the discovered tools as Anthropic tool definitions.
-5. If the model returns `tool_use` blocks, the app runs the matching MCP tools, returns the real results as `tool_result` blocks, and repeats until the model returns final text. The tool loop is capped by `AGENT_MAX_TOOL_ROUNDS` (default 8).
-6. The app shows the final text, one status line per MCP server, and saves the user/assistant text pair in that specialist's history. Server processes and sessions close when the run ends.
-7. If OpenRouter returns an error, the app shows a short message (HTTP 401/403/404/429/5xx are explained) with API-key-like text redacted.
-
-The app does not stream model output; it waits for each model response and shows final text. Each specialist keeps a separate conversation history in Streamlit session state.
+- **Landing page** with one-click specialist prompts and a four-step flow preview.
+- **How it works** modal sheet (main button, sidebar button, and landing-page button) with the six-step architecture flow and agent/tool matrix.
+- **Connection panel** in the sidebar: masked key input, **Verify key** (shows key label/usage/limit), curated tool-capable OpenRouter model list plus custom model ID, max tokens, temperature, and **New chat**.
+- **Transparent MCP status**: connected / failed / skipped chips with details, so degraded tool availability never hides the answer.
 
 ## Prerequisites
 
-- **Python 3.11 or newer.** Validation was done on Python 3.12 with the package ranges in `requirements.txt`.
-- **OpenRouter API key.** Create one at <https://openrouter.ai/keys>. This app was built for OpenRouter; an Anthropic API key is not used.
-- **Node.js and npm** (which provide `npx`). The GitHub and filesystem MCP server configs run with `npx -y`. The filesystem server is pinned to `@modelcontextprotocol/server-filesystem@1.0.0`, which has no Node.js engine restriction; the latest 2.x releases require Node.js 24+, which Debian's packaged `nodejs` may not provide. The bundled MCP setup was verified with Node.js 18.20.8 and Node.js 24.13.0. Without `npx`, those servers report `Command not found: 'npx'` and the app continues without them.
-- **uv** (which provides `uvx`). The fetch MCP server runs `uvx mcp-server-fetch`. `requirements.txt` installs `uv`, so `uvx` is available after `pip install -r requirements.txt`. Without `uvx`, the fetch server reports `Command not found: 'uvx'`.
-- **GitHub personal access token** (optional). Needed only for the GitHub MCP server. Without it, the GitHub server is skipped with a warning and the specialist continues with its other tools.
-- **Network access** for OpenRouter, for the first `npx`/`uvx` package download, and for MCP servers that call remote services.
+- **Python 3.11 or newer** (validated on Python 3.12).
+- **OpenRouter API key** from <https://openrouter.ai/keys>. An Anthropic API key is not used.
+- **Node.js and npm** (which provide `npx`) for the GitHub and filesystem MCP servers. `packages.txt` installs `nodejs` and `npm` on Streamlit Community Cloud. The filesystem server is pinned to `@modelcontextprotocol/server-filesystem@1.0.0` (no Node.js 24 engine requirement); the bundled setup was verified on Node.js 18.20.8 and 24.13.0.
+- **uv** (which provides `uvx`) for the fetch MCP server. `requirements.txt` installs `uv`.
+- **GitHub personal access token** (optional) for the GitHub MCP server. Without it, the server is skipped with a warning.
+- **Network access** for OpenRouter, the first `npx`/`uvx` package download, and remote fetches.
 
 ## Configuration
 
-Read settings from environment variables or Streamlit secrets. For the OpenRouter key, model, and max response tokens, the sidebar values take priority; an empty sidebar key falls back to the environment variable, then Streamlit secrets. Do not commit secrets.
+Settings are read from the sidebar first (for key, model, max tokens, and temperature), then environment variables, then Streamlit secrets. Never commit secrets.
 
 | Variable | Required | Default | Purpose |
 |---|---|---|---|
-| `OPENROUTER_API_KEY` | Yes (or enter in sidebar) | — | OpenRouter API key. Also read from Streamlit secrets. |
-| `OPENROUTER_MODEL` | No | `anthropic/claude-sonnet-4.5` | OpenRouter model ID. Can be edited in the sidebar. |
-| `OPENROUTER_BASE_URL` | No | `https://openrouter.ai/api` | Anthropic-compatible API base URL. |
-| `OPENROUTER_MAX_TOKENS` | No | `2048` | Maximum response tokens per model call. Can be edited in the sidebar as **Max response tokens**. Lower it if OpenRouter returns HTTP 402 (not enough credits). |
+| `OPENROUTER_API_KEY` | Yes (or sidebar) | — | OpenRouter API key. Also read from Streamlit secrets. |
+| `OPENROUTER_MODEL` | No | `anthropic/claude-sonnet-4.5` | OpenRouter model ID. Also selectable in the sidebar. |
+| `OPENROUTER_BASE_URL` | No | `https://openrouter.ai/api` | Anthropic-compatible API base URL (the SDK appends `/v1/messages`). |
+| `OPENROUTER_MAX_TOKENS` | No | `2048` | Maximum response tokens per model call. Lower if OpenRouter returns HTTP 402. |
 | `OPENROUTER_TIMEOUT_SECONDS` | No | `90` | Request timeout for OpenRouter calls. |
-| `GITHUB_PERSONAL_ACCESS_TOKEN` | No | — | Token passed only to the GitHub MCP server. Also read from Streamlit secrets. |
+| `GITHUB_PERSONAL_ACCESS_TOKEN` | No | — | Passed only to the GitHub MCP server. Also read from secrets. |
 | `MCP_FILESYSTEM_ROOT` | No | System temp directory | Directory the filesystem MCP server can access. |
 | `MCP_CONNECT_TIMEOUT_SECONDS` | No | `45` | Timeout for starting one MCP server. |
 | `MCP_TOOL_TIMEOUT_SECONDS` | No | `60` | Timeout for one MCP tool call. |
 | `MCP_MAX_RESULT_CHARS` | No | `20000` | Maximum tool result characters returned to the model. |
 | `AGENT_MAX_TOOL_ROUNDS` | No | `8` | Maximum tool-call rounds per request. |
 
-**Default model:** OpenRouter's public model catalogue did not list `anthropic/claude-sonnet-4` on December 24, 2026; `anthropic/claude-sonnet-4.5` was listed, so it is the default. Set `OPENROUTER_MODEL` or edit **OpenRouter model** in the sidebar to use another model. OpenRouter model availability and tool-calling support can change.
+The sidebar model list contains tool-capable OpenRouter models (including the default `anthropic/claude-sonnet-4.5`); **Custom model ID…** accepts any other OpenRouter model ID. OpenRouter model availability and tool-calling support can change.
 
 ### Secret handling
 
-- The sidebar key field is a masked password input. The key is kept in the browser session, sent only to the configured OpenRouter base URL, and is not logged or written to disk by the app.
+- The sidebar key field is masked. The key is sent only to the configured OpenRouter base URL, is not logged or written to disk by the app, and is cleared when the browser session ends.
 - Error text shown in the UI passes through `redact_secrets()`, which removes the current key/token values and strings matching common OpenRouter, Anthropic, and GitHub token prefixes.
-- MCP subprocesses get the MCP default environment plus only the variables declared in `env_passthrough`. The OpenRouter API key is never passed to MCP servers.
-- `.gitignore` excludes `.env`, `.streamlit/secrets.toml`, and virtual environments.
+- MCP subprocesses receive the MCP default environment plus only explicitly declared variables. The OpenRouter API key is never passed to MCP servers.
+- `.gitignore` excludes `.env` and `.streamlit/secrets.toml`.
 
 ## MCP server configuration
 
 | Server | Command | Used by | Requirements |
 |---|---|---|---|
-| `github` | `npx -y @modelcontextprotocol/server-github@2025.4.8` | Code Reviewer, Security Auditor | `npx` and `GITHUB_PERSONAL_ACCESS_TOKEN`. Skipped with a warning if the token is not set. The npm package is marked archived and unmaintained on npm; it is pinned to its final release. |
-| `filesystem` | `npx -y @modelcontextprotocol/server-filesystem@1.0.0 <root>` | Code Reviewer, Researcher, BIM Engineer | `npx` and Node.js (tested with 18.20.8 and 24.13.0). Pinned to `1.0.0` because `2.x` requires Node.js 24+. `<root>` is `MCP_FILESYSTEM_ROOT` or the system temp directory. |
-| `fetch` | `uvx mcp-server-fetch==2026.12.18` | Security Auditor, Researcher | `uvx` (from `uv`). Runs the official Python fetch server, `mcp-server-fetch` from PyPI, in an isolated environment. |
+| `github` | `npx -y @modelcontextprotocol/server-github@2025.4.8` | Code Reviewer, Security Auditor | `npx` and `GITHUB_PERSONAL_ACCESS_TOKEN`. Skipped with a warning if the token is unset. The npm package is archived; this is its final release. |
+| `filesystem` | `npx -y @modelcontextprotocol/server-filesystem@1.0.0 <root>` | Code Reviewer, Researcher, BIM Engineer | `npx` and Node.js 18+. `<root>` is `MCP_FILESYSTEM_ROOT` or the system temp directory. |
+| `fetch` | `uvx mcp-server-fetch==2026.12.18` | Security Auditor, Researcher | `uvx` (from `uv`), official Python fetch server. |
 
 Notes:
 
-- Earlier versions used `npx -y @modelcontextprotocol/server-fetch`. That npm package is not published (HTTP 404), so that config could never start. The fetch entries now use the official Python `uvx mcp-server-fetch` server.
-- All bundled MCP server versions are pinned to releases tested with `mcp` 2.4.1: `@modelcontextprotocol/server-github@2025.4.8`, `@modelcontextprotocol/server-filesystem@1.0.0`, and `mcp-server-fetch==2026.12.18`. The npm servers were tested on Node.js 18.20.8 and 24.13.0. The filesystem pin avoids the Node.js 24 requirement of `server-filesystem` 2.x. `npx` and `uvx` still download packages on first use.
-- Earlier versions also forwarded the whole host environment to MCP subprocesses and did not pass credentials explicitly. The GitHub server now receives only its token (from `GITHUB_PERSONAL_ACCESS_TOKEN` in the environment or secrets), and other host secrets stay out of MCP subprocesses.
-- MCP startup happens per server with a timeout. The app catches `ExceptionGroup` wrappers from `stdio_client`, reports the final underlying exception for that server, and closes any server that started but failed during tool discovery. The response shows which server connected, failed, or was skipped, and the agent continues with the remaining tools.
-- MCP tool schemas are converted for the Anthropic Messages API. The converter accepts both `input_schema` (used by `mcp` 2.x) and `inputSchema` (older `mcp` releases).
-- `npx` and `uvx` download packages on first use, so the first start can be slow. If it exceeds `MCP_CONNECT_TIMEOUT_SECONDS`, raise that value.
-- The MCP servers run with the permissions of the host process. Review the filesystem root and server configs before use.
+- Earlier versions used `npx -y @modelcontextprotocol/server-fetch`, which is not published on npm (HTTP 404). The fetch server now uses the official Python package.
+- All bundled server versions are pinned to releases tested with `mcp` 2.4.1. `npx` and `uvx` download packages on first use, so the first start can take longer; raise `MCP_CONNECT_TIMEOUT_SECONDS` if needed.
+- MCP startup and tool calls use `asyncio.timeout` in the same task as the AnyIO cancel scopes inside `mcp`'s stdio client. This isolates timeouts to the affected server, keeps sessions usable after a tool timeout, and closes subprocesses cleanly instead of leaking them or crashing with `CancelledError`.
+- Tool names are sanitized to Anthropic's allowed `[A-Za-z0-9_-]{1,64}` format and namespaced on collisions; aliases still call the original MCP tool name.
+- MCP servers run with the permissions of the host process. Review the filesystem root and server configs before use.
 
 ## Installation and local run
 
@@ -123,90 +126,79 @@ cd Multi-mcp-agent
 python3 -m venv .venv
 source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
-```
 
-Set the secrets in your shell (or use Streamlit secrets below):
-
-```bash
 export OPENROUTER_API_KEY="sk-or-..."
-export GITHUB_PERSONAL_ACCESS_TOKEN="github_pat_..."   # optional, for the GitHub MCP server
-# Optional:
-# export OPENROUTER_MODEL="anthropic/claude-sonnet-4.5"
-```
+export GITHUB_PERSONAL_ACCESS_TOKEN="github_pat_..."   # optional
 
-Run the app from the repository root:
-
-```bash
 streamlit run streamlit_app.py
 ```
 
-The root `streamlit_app.py` is a small entry point that runs `multi-mcp-agent-router-main/agent_forge.py`. You can also run `streamlit run multi-mcp-agent-router-main/agent_forge.py` directly.
-
-Open the printed URL (default `http://localhost:8501`), enter the key in the sidebar if it is not set in the environment, pick a model, and send a request.
+Open the printed URL (default <http://localhost:8501>), enter or confirm the key, optionally click **Verify key** and **How it works**, and send a request. You can also run `streamlit run multi-mcp-agent-router-main/agent_forge.py` directly; the root `streamlit_app.py` is the recommended entry point.
 
 ### Local Streamlit secrets
 
-Instead of environment variables, create `.streamlit/secrets.toml` in the repository root or next to `agent_forge.py` (both places are gitignored when named `.streamlit/secrets.toml`). The root `streamlit_app.py` entry point reads secrets from the repository root and the user's global `.streamlit` directory. A file next to `agent_forge.py` is read when you run `agent_forge.py` directly with `streamlit run`:
+Instead of environment variables, create `.streamlit/secrets.toml` in the repository root or next to `agent_forge.py`:
 
 ```toml
 OPENROUTER_API_KEY = "sk-or-..."
-GITHUB_PERSONAL_ACCESS_TOKEN = "github_pat_..."
+GITHUB_PERSONAL_ACCESS_TOKEN = "github_pat_..."   # optional
 ```
 
-Streamlit reads `secrets.toml` from the project directory, the app script directory, and the user's global `.streamlit` directory. On Streamlit Community Cloud, use the app's **Secrets** settings.
+## Deployment
 
-## Deployment on Streamlit Community Cloud
+### Streamlit Community Cloud
 
 1. Push this repository to GitHub.
-2. In Streamlit Community Cloud, create an app with:
-   - **Main file path:** `streamlit_app.py` (or `multi-mcp-agent-router-main/agent_forge.py`)
-   - **Python version:** 3.11 or newer (validation used 3.12).
-
-   Do not set the main file path to `tests/test_agent_forge.py`. That file is a pytest module, and `pytest` is not in `requirements.txt`. If the app already uses a wrong main file path, open the app's settings on Streamlit Community Cloud, change **Main file path** to `streamlit_app.py`, save, and reboot the app.
-3. Add secrets in the app's **Secrets** settings:
-   ```toml
-   OPENROUTER_API_KEY = "sk-or-..."
-   GITHUB_PERSONAL_ACCESS_TOKEN = "github_pat_..."   # optional
-   ```
+2. Create an app with **Main file path:** `streamlit_app.py` and **Python version:** 3.11 or newer (validated on 3.12).
+   Do **not** set the main file path to `tests/test_agent_forge.py` or `tests/test_ui.py`; `pytest` is a development dependency in `requirements-dev.txt` and is not installed in production.
+3. In the app's **Secrets** settings, add `OPENROUTER_API_KEY` (and optionally `GITHUB_PERSONAL_ACCESS_TOKEN`).
 4. Deploy.
 
 Deployment files in the repository root:
 
-- `requirements.txt` installs the Python packages, including `anthropic`, `mcp`, `streamlit`, and `uv`. `uv` provides `uvx` for the fetch MCP server.
-- `packages.txt` lists `nodejs` and `npm`. Streamlit Community Cloud installs listed OS packages with `apt-get`; this provides `npx` for the GitHub and filesystem MCP servers. Because the filesystem server is pinned to `1.0.0` (no Node.js 24 requirement), the host's Debian `nodejs` package does not need to be version 24. Node.js 18 or newer is recommended; the pinned MCP servers were verified with Node.js 18.20.8 and 24.13.0.
+- `requirements.txt` — Python dependencies including `anthropic`, `mcp`, `streamlit`, and `uv` (provides `uvx`).
+- `packages.txt` — `nodejs` and `npm`, installed by Streamlit Community Cloud via apt to provide `npx`.
+- `.streamlit/config.toml` — Apple-inspired light theme, minimal toolbar, usage stats disabled.
+- `.github/workflows/ci.yml` — runs the mocked pytest suite on Python 3.11 and 3.12 for pushes to `main` and pull requests.
 
-The Community Cloud deployment itself was not run as part of this change. If an MCP server still cannot start on the host, the app shows that server as failed or skipped and still answers with the remaining tools.
+### Docker (self-hosted)
 
-## Troubleshooting
+```bash
+docker build -t maestro .
+docker run --rm -p 8501:8501 \
+  -e OPENROUTER_API_KEY="sk-or-..." \
+  -e GITHUB_PERSONAL_ACCESS_TOKEN="github_pat_..." \
+  maestro
+```
 
-- **`Command not found: 'npx'`** — Node.js/npm is missing on the host. Install Node.js (18 or newer) and npm locally, or keep `nodejs` and `npm` in `packages.txt` on Streamlit Community Cloud.
-- **`Command not found: 'uvx'`** — Install the Python dependencies from `requirements.txt` (which includes `uv`) or install uv separately.
-- **Filesystem or GitHub server fails on a deployment host** — Check the server status warning shown in the chat. Both servers need `npx` from Node.js/npm. The pinned filesystem server `1.0.0` avoids the Node.js 24 requirement of 2.x; if the host's Node.js is older than 18, install a newer Node.js.
-- **GitHub server skipped** — Set `GITHUB_PERSONAL_ACCESS_TOKEN` in the environment or Streamlit secrets, then restart the app or rerun the request.
-- **Fetch server times out on first use** — `uvx` downloads the package and its Python dependencies on first start. Raise `MCP_CONNECT_TIMEOUT_SECONDS` and try again.
-- **`ModuleNotFoundError: No module named 'pytest'` with a traceback pointing at `tests/test_agent_forge.py`** — The Streamlit app's **Main file path** is set to the test file. Set it to `streamlit_app.py` or `multi-mcp-agent-router-main/agent_forge.py`, save, and reboot the app. `pytest` is a development dependency in `requirements-dev.txt` and is not installed in production.
-- **OpenRouter 402 (not enough credits)** — OpenRouter rejected the request because the account cannot afford the requested `max_tokens`. Lower **Max response tokens** in the sidebar (or set `OPENROUTER_MAX_TOKENS`), or add credits at <https://openrouter.ai/settings/credits>. The default is now 2048 tokens.
-- **OpenRouter 401** — Check the key entered in the sidebar or `OPENROUTER_API_KEY`. OpenRouter 404 usually means the selected model ID is not available; update **OpenRouter model** or `OPENROUTER_MODEL`.
+The image uses `python:3.12-slim` with `nodejs`/`npm`, installs `requirements.txt`, and includes a health check on `/_stcore/health`. MCP subprocesses inherit only safe defaults plus explicitly declared variables.
 
 ## Testing
-
-Install the development requirements and run the mocked test suite from the repository root:
 
 ```bash
 pip install -r requirements-dev.txt
 python -m pytest -q
 ```
 
-The tests mock OpenRouter and the MCP client, so they need no OpenRouter API key, GitHub token, network access, Node.js, or running MCP servers. They cover per-server MCP startup failures, `mcp` 2.x tool schema conversion, skipping the GitHub server without a token, configuration key lookup and redaction, and a mocked tool-call turn through the agent loop.
+The mocked test suite needs no API key, GitHub token, network access, Node.js, or running MCP servers. It covers per-server MCP startup failures and timeouts, `mcp` 2.x tool schema conversion, tool-name sanitization/collisions, skipping GitHub without a token, config lookup and redaction, routing accuracy, tool-round limits, OpenRouter error messages, history trimming, and Streamlit UI/flow rendering via `AppTest`.
+
+## Troubleshooting
+
+- **`Command not found: 'npx'`** — Node.js/npm is missing. Install Node.js 18+ and npm locally, or keep `nodejs` and `npm` in `packages.txt` on Streamlit Community Cloud.
+- **`Command not found: 'uvx'`** — Install `requirements.txt` (which includes `uv`) or install uv separately.
+- **MCP server failed or skipped** — Expand the status chip details in the chat. GitHub requires `GITHUB_PERSONAL_ACCESS_TOKEN`; filesystem/fetch require `npx`/`uvx`; first-use package downloads may need a higher `MCP_CONNECT_TIMEOUT_SECONDS`.
+- **`ModuleNotFoundError: No module named 'pytest'` with a traceback pointing at `tests/`** — The Streamlit **Main file path** is set to a test file. Change it to `streamlit_app.py`, save, and reboot.
+- **OpenRouter 402 (not enough credits)** — Lower **Max response tokens** in the sidebar (or set `OPENROUTER_MAX_TOKENS`), or add credits at <https://openrouter.ai/settings/credits>.
+- **OpenRouter 401 / 404** — 401 means the key is invalid or missing; check the sidebar key or `OPENROUTER_API_KEY`. 404 usually means the selected model ID is unavailable; pick another model or set `OPENROUTER_MODEL`.
+- **OpenRouter 400 / 422** — The model may not support tool calling or the request exceeded limits; try a tool-capable model from the sidebar or lower max tokens.
 
 ## Security considerations
 
-- Treat the OpenRouter API key and GitHub token as secrets. Do not put them in source files, commit them, or paste them into shared logs.
+- Treat the OpenRouter API key and GitHub token as secrets. Do not commit them or paste them into shared logs.
 - The app never logs requests, keys, or tokens. Tool output is sent back to the model as tool results, not executed.
-- The GitHub MCP server can access repositories allowed by the provided token; use a token with the minimum scopes needed.
-- The filesystem MCP server can read and write under its configured root. On a local machine, the default is the system temp directory.
-- The specialist pattern limits which tools each agent receives, but it does not sandbox MCP servers. Review each server's permissions and require human approval for destructive or externally visible actions.
-- The sensitive-tool guard from the larger router version is not part of this single-file app; the model can call any tool discovered for its specialist.
+- The GitHub MCP server can access repositories allowed by its token; use minimal scopes.
+- The filesystem MCP server can read and write under its configured root (system temp by default locally).
+- The specialist pattern limits which tools each agent receives, but does not sandbox MCP servers. Review server permissions and require human approval for destructive or externally visible actions.
 
 ## License
 
