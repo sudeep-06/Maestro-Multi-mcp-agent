@@ -355,12 +355,14 @@ HOW_IT_WORKS_AGENTS_HTML = """
 """
 
 LANDING_FLOW_HTML = """
-<div class="maestro-card-title" style="margin: 1.3rem 0 0.55rem 0;">The flow, in four steps</div>
-<div class="flow-steps">
+<div class="flow-preview">
   <span class="flow-step-chip"><b>01</b> Route by intent</span>
-  <span class="flow-step-chip"><b>02</b> Start scoped MCP tools</span>
-  <span class="flow-step-chip"><b>03</b> Reason via OpenRouter</span>
-  <span class="flow-step-chip"><b>04</b> Ground the answer</span>
+  <span class="flow-sep" aria-hidden="true">&#8594;</span>
+  <span class="flow-step-chip"><b>02</b> Scoped MCP tools</span>
+  <span class="flow-sep" aria-hidden="true">&#8594;</span>
+  <span class="flow-step-chip"><b>03</b> OpenRouter API</span>
+  <span class="flow-sep" aria-hidden="true">&#8594;</span>
+  <span class="flow-step-chip"><b>04</b> Grounded answer</span>
 </div>
 """
 
@@ -637,6 +639,19 @@ div[data-testid="stVerticalBlockBorderWrapper"] {
   gap: 0.45rem;
   margin-bottom: 0.55rem;
 }
+.flow-preview {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.4rem;
+  margin: 0.65rem 0 1rem 0;
+}
+.flow-sep {
+  color: var(--m-muted);
+  font-size: 0.85rem;
+  opacity: 0.6;
+}
 .flow-step-chip {
   display: inline-flex;
   align-items: center;
@@ -654,6 +669,22 @@ div[data-testid="stVerticalBlockBorderWrapper"] {
   font-weight: 700;
   letter-spacing: 0.04em;
   opacity: 0.75;
+}
+.maestro-chat-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  padding: 0.2rem 0 0.75rem 0;
+  margin-bottom: 0.45rem;
+  border-bottom: 1px solid var(--m-border);
+}
+.maestro-chat-header-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--m-text);
 }
 
 /* Controls */
@@ -1735,8 +1766,6 @@ def main():
             """,
             unsafe_allow_html=True,
         )
-        if st.button("How it works", use_container_width=True, key="how_sidebar"):
-            show_how_it_works()
 
         st.markdown("### Connection")
         api_key_input = st.text_input(
@@ -1900,44 +1929,66 @@ def main():
             "Apache-2.0"
         )
 
-    # --- Header & status ----------------------------------------------------
-    _render_hero()
-    _render_pills(api_key, model, max_tokens)
-
-    cta_left, cta_center, cta_right = st.columns([2.2, 1.6, 2.2])
-    with cta_center:
-        if st.button(
-            "How it works",
-            key="how_main",
-            use_container_width=True,
-        ):
-            show_how_it_works()
-
-    if mode == "Auto-Route":
-        st.caption(
-            "Auto-Route is on. Send a request and Maestro will pick the best "
-            "specialist for it."
-        )
-    else:
-        active_agent = AGENTS.get(selected or "researcher")
-        if active_agent:
-            st.caption(
-                f"Manual routing: every request goes to **{active_agent.name}**."
-            )
-
-    if not api_key:
-        st.markdown(
-            '<div class="maestro-callout"><strong>Add your OpenRouter API key</strong> '
-            "in the sidebar to start. Create one at "
-            '<a href="https://openrouter.ai/keys" target="_blank">openrouter.ai/keys</a>.</div>',
-            unsafe_allow_html=True,
-        )
-
     # Chat state per agent
     if "histories" not in st.session_state:
         st.session_state.histories = {agent_id: [] for agent_id in AGENTS}
     if "messages" not in st.session_state:
         st.session_state.messages = []
+
+    # --- One unified landing page (when chat is empty) or compact chat header ---
+    if not st.session_state.messages:
+        _render_hero()
+        _render_pills(api_key, model, max_tokens)
+
+        cta_left, cta_center, cta_right = st.columns([2.2, 1.6, 2.2])
+        with cta_center:
+            if st.button(
+                "How it works",
+                key="how_main",
+                type="primary",
+                use_container_width=True,
+            ):
+                show_how_it_works()
+
+        st.markdown(LANDING_FLOW_HTML, unsafe_allow_html=True)
+
+        if not api_key:
+            st.markdown(
+                '<div class="maestro-callout"><strong>Add your OpenRouter API key</strong> '
+                "in the sidebar to start. Create one at "
+                '<a href="https://openrouter.ai/keys" target="_blank">openrouter.ai/keys</a>.</div>',
+                unsafe_allow_html=True,
+            )
+
+        if mode == "Auto-Route":
+            st.caption(
+                "Auto-Route is on. Send a request and Maestro will pick the best "
+                "specialist for it."
+            )
+        else:
+            active_agent = AGENTS.get(selected or "researcher")
+            if active_agent:
+                st.caption(
+                    f"Manual routing: every request goes to **{active_agent.name}**."
+                )
+
+        _render_suggestions()
+    else:
+        st.markdown(
+            f'<div class="maestro-chat-header">'
+            f'<span class="maestro-chat-header-title">{html.escape(APP_NAME)}</span>'
+            f'<span class="maestro-pill {"ok" if api_key else "warn"}">'
+            f'<span class="dot"></span>{"Key configured" if api_key else "Key required"}</span>'
+            f'</div>',
+            unsafe_allow_html=True,
+        )
+        if not api_key:
+            st.markdown(
+                '<div class="maestro-callout"><strong>Add your OpenRouter API key</strong> '
+                "in the sidebar to continue. Create one at "
+                '<a href="https://openrouter.ai/keys" target="_blank">openrouter.ai/keys</a>.</div>',
+                unsafe_allow_html=True,
+            )
 
     # Display chat
     for message in st.session_state.messages:
@@ -1953,12 +2004,6 @@ def main():
             if message.get("statuses"):
                 _render_status_chips(message["statuses"])
             st.markdown(message["content"])
-
-    if not st.session_state.messages:
-        _render_suggestions()
-        st.markdown(LANDING_FLOW_HTML, unsafe_allow_html=True)
-        if st.button("How it works", key="how_landing"):
-            show_how_it_works()
 
     # Chat input
     typed_prompt = st.chat_input(

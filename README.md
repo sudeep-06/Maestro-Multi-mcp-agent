@@ -17,7 +17,7 @@ The interface uses a restrained Apple-inspired design system (SF-style typograph
 
 ## How it works
 
-Open **How it works** in the main app, sidebar, or landing page for the interactive walkthrough. In short:
+Open **How it works** on the landing page for the interactive walkthrough. In short:
 
 ```text
   User request
@@ -61,8 +61,8 @@ The app does not stream tokens; it waits for each model response and shows the f
 
 ## UI highlights
 
-- **Landing page** with one-click specialist prompts and a four-step flow preview.
-- **How it works** modal sheet (main button, sidebar button, and landing-page button) with the six-step architecture flow and agent/tool matrix.
+- **Landing page** with a single **How it works** flow button, four-step flow preview, and one-click specialist prompts.
+- **How it works** modal sheet with the six-step architecture flow and agent/tool matrix.
 - **Connection panel** in the sidebar: masked key input, **Verify key** (shows key label/usage/limit), curated tool-capable OpenRouter model list plus custom model ID, max tokens, temperature, and **New chat**.
 - **Transparent MCP status**: connected / failed / skipped chips with details, so degraded tool availability never hides the answer.
 

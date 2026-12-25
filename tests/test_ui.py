@@ -44,8 +44,10 @@ def test_how_it_works_flow_dialog(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
     at = AppTest.from_file(str(ROOT / "streamlit_app.py"), default_timeout=30).run()
-    button = next(widget for widget in at.button if widget.key == "how_main")
-    button.click().run()
+    how_buttons = [widget for widget in at.button if widget.label == "How it works"]
+    assert len(how_buttons) == 1
+    assert how_buttons[0].key == "how_main"
+    how_buttons[0].click().run()
 
     assert not at.exception
     rendered = "\n".join(markdown.value for markdown in at.markdown)
